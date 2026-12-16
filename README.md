@@ -18,7 +18,7 @@ problems here, not to the Atari800 team.
   be selected but are not verified
 
 ## Quick start
-    git clone https://github.com/YOUR-ACCOUNT/atari800-authentic-cassette.git
+    git clone https://github.com/St3ll4rM4n/atari800-authentic-cassette.git
     cd atari800-authentic-cassette
     sh scripts/build.sh
 
