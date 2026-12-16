@@ -1,0 +1,4990 @@
+diff --git a/DOC/CREDITS b/DOC/CREDITS
+index e273540a..1693dbc2 100644
+--- a/DOC/CREDITS
++++ b/DOC/CREDITS
+@@ -245,6 +245,11 @@ Tomasz Krasuski <kr0tki@poczta.onet.pl>
+     - support for RAM expansions by RC Systems
+     - emulation of 1200XL and XEGS features
+     - autodetection of video and sound libraries in configure
++    - support for liba8cas for full emulation of tape loading/saving
++
++St3ll4rM4n
++    - port of the liba8cas tape support to Atari800 7.3.1
++    - recording onto existing CAS and WAV tapes like a tape recorder
+ 
+ Kuba <kubad@zeus.polsl.gliwice.pl>
+     - vertical retrace control in DOS port
+diff --git a/DOC/INSTALL b/DOC/INSTALL
+index d4aad58f..091b5fdd 100644
+--- a/DOC/INSTALL
++++ b/DOC/INSTALL
+@@ -60,6 +60,16 @@ compressed statesave images support.
+ Installed libpng makes the emulator capable of generating screenshots in
+ the PNG format.
+ 
++Installed liba8cas (tape imaging library) provides support for copy-protected
++CAS tape images, loading/saving of tapes from/to audio files (WAV, FLAC,
++Vorbis) and the sound of the tape. This version was tested with
++liba8cas-custom-1.5.3 from
++https://www.arus.net.pl/FUJI/a8cas-util/downloads/modified-atari800-emulator.html
++The library is not part of the emulator: build and install it first (it needs
++libsndfile), then use --with-a8cas-libraries=DIR and
++--with-a8cas-includes=DIR if it is installed in a non-standard place. The
++configure summary shows "Using A8CAS?....: yes" when it was found.
++
+ Installed libmp3lame enables MP3 audio to be saved in video and audio
+ files.
+ 
+diff --git a/DOC/NEWS b/DOC/NEWS
+index 8001bd15..d74ea2b8 100644
+--- a/DOC/NEWS
++++ b/DOC/NEWS
+@@ -1,3 +1,16 @@
++Cassette port by St3ll4rM4n (2026/12/16), unofficial, based on 7.3.1
++====================================================================
++
++  * Tape emulation of the FUJI-modified Atari800 (by Tomasz Krasuski), using
++    the external liba8cas library: tape sound, WAV/FLAC/Vorbis, HEX and FSK
++    images, turbo tape loading
++  * CAS and WAV tapes are recorded like on a tape recorder: what is before and
++    after the recorded stretch is kept
++  * The two-tone signal is audible correctly while saving
++  * Fixed a crash with the SIO patch during tape boot with the built-in
++    AltirraOS
++
++
+ Version 7.3.1 (2026/12/13) — fixed Windows package
+ ==================================================
+ 
+diff --git a/DOC/README b/DOC/README
+index 2e4a265e..7eb67932 100644
+--- a/DOC/README
++++ b/DOC/README
+@@ -117,7 +117,10 @@ o Direct loading of Atari executable files and Atari BASIC programs.
+ 
+ o 86 cartridge types, raw and CART format.
+ 
+-o Cassette recorder, raw and CAS images.
++o Cassette recorder, raw and CAS images. With liba8cas, also supports audio
++  tapes (WAV, FLAC etc.), HEX and FSK images, turbo tape loading, the sound of
++  the tape, and recording onto existing CAS and WAV tapes like on a real tape
++  recorder. (liba8cas port to 7.3.1 by St3ll4rM4n.)
+ 
+ o Printer support.
+ 
+diff --git a/DOC/USAGE b/DOC/USAGE
+index 322fcd04..632595cf 100644
+--- a/DOC/USAGE
++++ b/DOC/USAGE
+@@ -17,22 +17,30 @@ to the drive 1, next one to the drive 2, etc.
+ 
+ Cassette operation
+ ==================
+-There is support for loading and saving from/to CAS tape images. It is also
+-possible to select raw files (DOS binaries, bootable programs, BASIC programs
+-etc.) as tape images, but only for loading. Upon attaching a tape image, the
+-emulator acts as if the tape recorder's "Play" button was permanently pressed,
+-so that a tape rolls automatically when an Atari program turns the tape motor
+-on.
++The level of support regarding tapes depends on whether the emulator is
++compiled with or without support for the A8CAS library. Without A8CAS, there
++is support for loading and saving from/to standard (not copy-protected) CAS
++tape images. It is also possible to select raw files (DOS binaries, bootable
++programs, BASIC programs etc.) as tape images, but only for loading. A8CAS
++adds support for audio files (WAV, FLAC, Vorbis etc.) including stereo tapes
++with voice track, copy-protected CAS images, saving to raw files, and
++experimental support for loading of tapes in several "turbo" formats.
++
++Upon attaching a tape image, the emulator acts as if the tape recorder's
++"Play" button was permanently pressed, so that a tape rolls automatically when
++an Atari program turns the tape motor on. Sound from the tape being played
++is heard only with A8CAS.
+ 
+ Turning the SIO patch on speeds up the tape load and save operations. Some
+ tapes, however, are copy-protected an will load correctly only with the SIO
+ patch being disabled. Note that toggling the SIO patch during any tape
+ operation will cause it to fail.
+ 
+-A tape image can be rewound to a specific part (block), to allow loading
+-from tape images which contain multiple programs one-after-another. After
+-rewinding the "Record" option is automatically turned off. Rewinding will
+-cause any tape operation being in progress to fail.
++A tape image can be rewound to a specific part (specific block for CAS/raw
++images, or specific second for sound files), to allow loading from tape images
++which contain multiple programs one-after-another. After rewinding the
++"Record" option is automatically turned off. Rewinding will cause any tape
++operation being in progress to fail.
+ 
+ When a tape image is attached to Atari800, only loading from it is possible.
+ Before saving data on the tape, a user has to manually switch the "Record"
+@@ -40,7 +48,7 @@ option to "yes", in the same way as one would manually press/release the
+ "Record" button on a physical tape recorder. Remember to disable the "Record"
+ option before loading from tape. Note that switching the "Record" option
+ on/off during any tape operation will cause it to fail and may cause random
+-data to be saved to a tape image.
++data to be saved to the tape image.
+ 
+ With the SIO patch active, the emulator automatically recognises whether
+ a load or save operation is requested. and it is not necessary to touch the
+@@ -48,25 +56,42 @@ a load or save operation is requested. and it is not necessary to touch the
+ the problem, a user can mark the attached cassette image as read-only to
+ disallow any write operations.
+ 
+-Saving to tape always casues the new blocks to be appended at the end of the
+-tape image, regardless of the tape's current position. It is not possible
+-to overwrite existing data on the tape.
+-
+-A user can create a new empty CAS tape image with the "Make blank tape"
+-option. The user then provides the image's filename and its description
+-(stored in the CAS image's header; may be left empty). The created image is
+-automatically attached to Atari800 with the "Record" option turned on, which
+-allows to go straight to saving the data. Creating an image with the filename
+-pointing to an existing file will cause that file to be cleared.
+-
+-Only standard blocks can be loaded or saved. Any copy protection that relies
+-on non-standard signals is not supported. Additionally, saving is only
+-supported with the standard speed of 600 baud.
++Without A8CAS, saving to tape always appends the new blocks at the end of the
++tape image; existing data cannot be overwritten.
++
++With A8CAS, CAS and WAV images are recorded like on a tape recorder:
++recording starts at the current position, only the stretch of tape which
++passes the head is replaced, and what lies before and after it is kept. A
++recording which runs past the end makes the tape longer; a longer program
++recorded over a shorter one destroys the beginning of what follows. While
++"Record" is on and the motor runs, the tape is written over even if the
++computer sends nothing. The image is updated when the motor stops, "Record" is
++switched off or the tape is moved or removed; temporary files are created next
++to the image meanwhile. HEX images and turbo saving are different: everything
++after the current position is lost. Since with the SIO patch active the
++emulator switches itself to recording, keep a copy of valuable tapes or mark
++them read-only.
++
++With the SIO patch off, saving is heard as on a real machine: the POKEY
++two-tone signal (with liba8cas, and the default mzpokeysnd sound engine).
++
++A user can create a new empty tape image (CAS, and with A8CAS also raw or
++audio) with the "Make blank tape" option. The user then provides the image's
++filename and its description (only for CAS format, stored in the CAS image's
++header; may be left empty). The created image is automatically attached to
++Atari800 with the "Record" option turned on, which allows to go straight to
++saving the data. Creating an image with the filename pointing to an existing
++file will cause that file to be overwritten.
+ 
+ Saving the emulator's state during a tape loading/saving is not supported. The
+ current tape operation is not stored in the savestate and it will not be
+ restored properly when that savestate is later loaded.
+ 
++Tape support with A8CAS additionally needs the SIO patch to be turned off for
++audio playback, turbo loading and custom loaders. Turbo systems are selected in
++the "Tape Management" menu or with -tape-turbo. Turbo loader cartridges are not
++part of the emulator. Saving in turbo formats does not work.
++
+ MIO and Black Box
+ ==================
+ You need ROM images (not provided.)
+@@ -162,6 +187,11 @@ Command line options
+ 
+ -tape <filename>      Attach cassette image (CAS format or raw file)
+ -boottape <filename>  Attach cassette image and boot it
++-tape-readonly        Do not allow writing to the tape (A8CAS)
++-tape-turbo <type>    Turbo system of the tape recorder (A8CAS): none, ast,
++                      att, um, blizzard, hard, turborom, 2000stick,
++                      2000f, 6000, cs2000a, cs2000b, tapewiz, superturbo,
++                      autoturbo, mkturbo, manual
+ -tape-readonly        Set the attached cassette image as read-only
+ 
+ -1400                 Emulate the Atari 1400XL
+diff --git a/README.TXT b/README.TXT
+index 21f9c514..683f13f2 100644
+--- a/README.TXT
++++ b/README.TXT
+@@ -6,6 +6,12 @@ originally written by David Firth and now developed by the Atari800
+ Development Team (please see DOC/CREDITS). This program is copyrighted and
+ released under the GPL (see COPYING).
+ 
++This copy contains the cassette port to Atari800 7.3.1 by St3ll4rM4n: the
++liba8cas tape emulation of the FUJI-modified Atari800 (authentic tape sound,
++WAV/FLAC/HEX tapes, turbo loading, recording like a tape recorder). It is not
++an official Atari800 release; please do not report its problems to the
++Atari800 team. See DOC/INSTALL and DOC/USAGE.
++
+ Please read DOC/README, DOC/INSTALL and DOC/USAGE and eventual platform
+ specific versions of the above mentioned files.
+ 
+diff --git a/configure.ac b/configure.ac
+index 44ff6ab6..e8f0618b 100644
+--- a/configure.ac
++++ b/configure.ac
+@@ -1297,6 +1297,27 @@ fi
+ 
+ dnl Select/detect features based on external software...
+ 
++dnl Check for existence of liba8cas (exact tape emulation). The library is
++dnl built and installed separately.
++AC_ARG_WITH([a8cas], [AS_HELP_STRING([--with-a8cas], [use liba8cas for exact tape emulation @<:@default=check@:>@])],
++    [], [with_a8cas=check])
++
++if test "x$with_a8cas" != xno; then
++    AM_PATH_A8CAS([1.5.3], [with_a8cas=yes],
++        [if test "x$with_a8cas" != xcheck; then
++            AC_MSG_FAILURE([unable to use liba8cas - the library was not found.])
++         fi
++         with_a8cas=no])
++fi
++
++if test "x$with_a8cas" = xyes; then
++    CPPFLAGS="$CPPFLAGS $A8CAS_CPPFLAGS"
++    LDFLAGS="$LDFLAGS $A8CAS_LDFLAGS"
++    LIBS="$LIBS $A8CAS_LIBS"
++    AC_DEFINE([SYNCHRONIZED_SOUND], [1], [Define to mix tape audio with synchronized sound.])
++fi
++AM_CONDITIONAL([WITH_A8CAS], [test "x$with_a8cas" = xyes])
++
+ dnl Check for existence of the readline library and headers.
+ AC_ARG_WITH(readline,
+     [AS_HELP_STRING(--with-readline,[Use libreadline for input in monitor @<:@default=check@:>@])],
+@@ -1562,6 +1583,7 @@ if [[ "$a8_target" = default -a "$with_video" = sdl2 ]]; then
+     echo "Using on-screen keyboard?.............: $WANT_USE_UI_BASIC_ONSCREEN_KEYBOARD"
+     echo "Using OpenGL?.........................: $with_opengl"
+ fi
++echo "Using A8CAS?..........................: $with_a8cas"
+ echo
+ echo "Main build variables:"
+ echo "    CC......: \"$CC\""
+diff --git a/m4/a8cas.m4 b/m4/a8cas.m4
+new file mode 100644
+index 00000000..079ffab7
+--- /dev/null
++++ b/m4/a8cas.m4
+@@ -0,0 +1,129 @@
++################################################
++## The following part is copied from a8cas.m4 ##
++################################################
++
++# Configure paths for liba8cas
++# Tomasz Krasuski <kr0tki@poczta.onet.pl> 2011-09-11
++# Based on ogg.m4 and alsa.m4
++
++dnl AM_PATH_A8CAS([MINIMUM-VERSION [, ACTION-IF-FOUND [, ACTION-IF-NOT-FOUND]]])
++dnl Test for libasound, and define A8CAS_CPPFLAGS, A8CAS_LDFLAGS and
++dnl A8CAS_LIBS as appropriate.
++dnl enables arguments --with-a8cas-libraries=
++dnl                   --with-a8cas-includes=
++dnl                   --disable-a8castest
++AC_DEFUN([AM_PATH_A8CAS],
++[dnl Save the original CPPFLAGS, LDFLAGS, LIBS and LD_LIBRARY_PATH
++ac_save_CPPFLAGS="$CPPFLAGS"
++ac_save_LDFLAGS="$LDFLAGS"
++ac_save_LIBS="$LIBS"
++ac_save_LD_LIBRARY_PATH="$LD_LIBRARY_PATH"
++a8cas_found=yes
++
++dnl
++dnl Get the cflags and libraries
++dnl
++AC_ARG_WITH(a8cas-libraries,AC_HELP_STRING([--with-a8cas-libraries=DIR],[Directory where liba8cas library is installed (optional)]), a8cas_libraries="$withval", a8cas_libraries="")
++AC_ARG_WITH(a8cas-includes,AC_HELP_STRING([--with-a8cas-includes=DIR],[Directory where liba8cas header files are installed (optional)]), a8cas_includes="$withval", a8cas_includes="")
++AC_ARG_ENABLE(a8castest,AC_HELP_STRING([--disable-a8castest],[Do not try to compile and run a test A8CAS program]), enable_a8castest="$enableval", enable_a8castest=yes)
++
++dnl Add any special lib dirs
++AC_MSG_CHECKING(for A8CAS_LDFLAGS)
++if test "x$a8cas_libraries" != "x" ; then
++	A8CAS_LIBDIR="$a8cas_libraries"
++elif test "x$prefix" != "xNONE"; then
++	A8CAS_LIBDIR="$prefix/lib"
++fi
++
++if test "x$A8CAS_LIBDIR" != "x" ; then
++	A8CAS_LDFLAGS="$A8CAS_LDFLAGS -L$A8CAS_LIBDIR"
++fi
++AC_MSG_RESULT($A8CAS_LDFLAGS)
++
++AC_MSG_CHECKING(for A8CAS_LIBS)
++A8CAS_LIBS="$A8CAS_LIBS -la8cas"
++AC_MSG_RESULT($A8CAS_LIBS)
++
++dnl Add any special include dirs
++AC_MSG_CHECKING(for A8CAS_CPPFLAGS)
++if test "x$a8cas_includes" != "x" ; then
++	A8CAS_CPPFLAGS="-I$a8cas_includes"
++elif test "x$prefix" != "xNONE"; then
++	A8CAS_CPPFLAGS="-I$prefix/include"
++fi
++AC_MSG_RESULT($A8CAS_CPPFLAGS)
++
++if test "x$enable_a8castest" = "xyes"; then
++dnl add the a8cas library
++	CPPFLAGS="$A8CAS_CPPFLAGS $CPPFLAGS"
++	LDFLAGS="$A8CAS_LDFLAGS"
++	LIBS="$A8CAS_LIBS"
++	LD_LIBRARY_PATH="$A8CAS_LIBDIR:$LD_LIBRARY_PATH"
++	export LD_LIBRARY_PATH
++
++dnl Check for a working version of liba8cas that is of the right version.
++	min_a8cas_version=ifelse([$1], ,0.1.0,$1)
++	AC_MSG_CHECKING(for liba8cas headers version >= $min_a8cas_version)
++	no_a8cas=""
++	a8cas_min_major_version=`echo $min_a8cas_version | \
++		sed 's/\([[0-9]]*\).\([[0-9]]*\).\([[0-9]]*\)/\1/'`
++	a8cas_min_minor_version=`echo $min_a8cas_version | \
++		sed 's/\([[0-9]]*\).\([[0-9]]*\).\([[0-9]]*\)/\2/'`
++	a8cas_min_patch_version=`echo $min_a8cas_version | \
++		sed 's/\([[0-9]]*\).\([[0-9]]*\).\([[0-9]]*\)/\3/'`
++
++	AC_LANG_SAVE
++	AC_LANG_C
++	if test "x$cross_compiling" = "xno"; then
++	if test "x$a8_target" = "xrpi"; then
++	AC_MSG_RESULT([skipping because we are compiling for rpi, assuming OK.])
++	a8cas_found=yes
++	else
++	AC_RUN_IFELSE([AC_LANG_PROGRAM([[
++	#include <a8cas.h>
++	]], [[
++	return !((A8CAS_version >> 16) > $a8cas_min_major_version ||
++	         ((A8CAS_version >> 16) == $a8cas_min_major_version &&
++	          (A8CAS_version & 0xffff) >= $a8cas_min_minor_version));
++	]])],
++	[AC_MSG_RESULT(found.)],
++	[AC_MSG_RESULT(not present.)
++	ifelse([$3], , [AC_MSG_ERROR(Sufficiently new version of liba8cas not found.)])
++	a8cas_found=no]
++	)
++	fi
++	AC_LANG_RESTORE
++	else
++	AC_MSG_RESULT([skipping because we are cross compiling, assuming OK.])
++	a8cas_found=yes
++	fi
++	dnl Now that we know that we have the right version, let's see if we have the library and not just the headers.
++	if test "x$a8_target" = "xrpi"; then
++	AC_MSG_RESULT([skipping library test because we are compiling for rpi, assuming OK.])
++	a8cas_found=yes
++	AC_DEFINE([HAVE_LIBA8CAS],[1],[/*define HAVE_LIBA8CAS*/])
++	else
++	AC_CHECK_LIB([a8cas], [A8CAS_version],,
++	[ifelse([$3], , [AC_MSG_ERROR(No linkable liba8cas was found.)])
++	 a8cas_found=no]
++	)
++	fi
++	CPPFLAGS="$ac_save_CPPFLAGS"
++	LDFLAGS="$ac_save_LDFLAGS"
++	LIBS="$ac_save_LIBS"
++	LD_LIBRARY_PATH="$ac_save_LD_LIBRARY_PATH"
++	export LD_LIBRARY_PATH
++fi
++
++if test "x$a8cas_found" = "xyes" ; then
++	ifelse([$2], , :, [$2])
++else
++	A8CAS_CPPFLAGS=""
++	A8CAS_LDFLAGS=""
++	A8CAS_LIBS=""
++	ifelse([$3], , :, [$3])
++fi
++AC_SUBST(A8CAS_CPPFLAGS)
++AC_SUBST(A8CAS_LDFLAGS)
++AC_SUBST(A8CAS_LIBS)
++])
+diff --git a/src/Makefile.am b/src/Makefile.am
+index a1491602..bb5f3405 100644
+--- a/src/Makefile.am
++++ b/src/Makefile.am
+@@ -65,7 +65,7 @@ atari800_SOURCES = \
+ 	binload.c binload.h \
+ 	cartridge.c cartridge.h \
+ 	cartridge_info.c cartridge_info.h \
+-	cassette.c cassette.h \
++	cassette.h \
+ 	compfile.c compfile.h \
+ 	cfg.c cfg.h \
+ 	cpu.c cpu.h \
+@@ -73,7 +73,7 @@ atari800_SOURCES = \
+ 	devices.c devices.h \
+ 	esc.c esc.h \
+ 	gtia.c gtia.h \
+-	img_tape.c img_tape.h \
++	img_tape.h \
+ 	log.c log.h \
+ 	memory.c memory.h \
+ 	monitor.c monitor.h \
+@@ -88,6 +88,13 @@ atari800_SOURCES = \
+ 	util.c util.h
+ atari800_LDADD =
+ 
++# Tape images: liba8cas if available, otherwise the built-in CAS reader
++if WITH_A8CAS
++atari800_SOURCES += cassette_a8cas.c img_tape_a8cas.c img_tape_rec.c img_tape_rec.h
++else
++atari800_SOURCES += cassette.c img_tape.c
++endif
++
+ if A8_USE_SDL2
+ atari800_SOURCES += sdl/init.c sdl/init.h
+ endif
+diff --git a/src/afile.c b/src/afile.c
+index 1aa05427..8d5c7c67 100644
+--- a/src/afile.c
++++ b/src/afile.c
+@@ -156,7 +156,11 @@ int AFILE_DetectFileType(const char *filename)
+ 	/* BOOT_TAPE is a raw file containing a program booted from a tape */
+ 	if ((header[1] << 7) == file_length)
+ 		return AFILE_BOOT_TAPE;
++#if HAVE_LIBA8CAS
++	if (IMG_TAPE_FileSupported(filename, header))
++#else
+ 	if (IMG_TAPE_FileSupported(header))
++#endif
+ 		return AFILE_CAS;
+ 	if ((file_length & 0x7f) == 0)
+ 		return AFILE_XFD;
+diff --git a/src/cassette.h b/src/cassette.h
+index 31ade6c6..7a3fb3cb 100644
+--- a/src/cassette.h
++++ b/src/cassette.h
+@@ -1,3 +1,213 @@
++#include "config.h"
++
++#if HAVE_LIBA8CAS
++
++#ifndef CASSETTE_H_
++#define CASSETTE_H_
++
++#include <stdio.h>		/* for FILE and FILENAME_MAX */
++
++#include "config.h"
++#include "atari.h"		/* for UBYTE */
++
++#define CASSETTE_DESCRIPTION_MAX 256
++
++extern char CASSETTE_filename[FILENAME_MAX];
++extern char CASSETTE_description[CASSETTE_DESCRIPTION_MAX];
++typedef enum {
++	CASSETTE_STATUS_NONE,
++	CASSETTE_STATUS_READ_ONLY,
++	CASSETTE_STATUS_READ_WRITE
++} CASSETTE_status_t;
++extern CASSETTE_status_t CASSETTE_status;
++
++/* Used in Atari800_Initialise during emulator initialisation */
++int CASSETTE_Initialise(int *argc, char *argv[]);
++void CASSETTE_Exit(void);
++/* Config file read/write */
++int CASSETTE_ReadConfig(char *string, char *ptr);
++void CASSETTE_WriteConfig(FILE *fp);
++
++/* Attaches a tape image. Also resets CASSETTE_write_protect to FALSE.
++   Returns FALSE on failure, TRUE if inserting tape succeeded, and 2
++   if the file format is not recognised, so the tape is inserted as a raw
++   binary file. */
++int CASSETTE_Insert(const char *filename);
++void CASSETTE_Remove(void);
++/* Creates a new file in CAS format. DESCRIPTION can be NULL.
++   Returns TRUE on success, FALSE otherwise. */
++int CASSETTE_CreateCAS(char const *filename, char const *description);
++int CASSETTE_CreateHEX(char const *filename, char *description);
++#if HAVE_LIBA8CAS
++int CASSETTE_CreateWAV(char const *filename);
++int CASSETTE_CreateRaw(char const *filename);
++#endif
++
++extern int CASSETTE_hold_start;
++extern int CASSETTE_hold_start_on_reboot; /* preserve hold_start after reboot */
++extern int CASSETTE_press_space;
++
++/* Is cassette file write-protected? Don't change directly, use CASSETTE_ToggleWriteProtect(). */
++extern int CASSETTE_write_protect;
++/* Switches RO/RW. Fails with FALSE if the tape cannot be switched to RW. */
++int CASSETTE_ToggleWriteProtect(void);
++
++/* Is cassette record button pressed? Don't change directly, use CASSETTE_ToggleRecord(). */
++extern int CASSETTE_record;
++/* If tape is mounted, switches recording on/off (otherwise return FALSE).
++   Recording operations would fail if the tape is read-only. In such
++   situation, when switching recording on the function returns FALSE. */
++int CASSETTE_ToggleRecord(void);
++
++void CASSETTE_Seek(unsigned int position);
++/* Returns TRUE if the tape is moving with the record button pressed. */
++int CASSETTE_IsRecording(void);
++/* Returns status of the DATA IN line. */
++int CASSETTE_IOLineStatus(void);
++#if !HAVE_LIBA8CAS
++/* Put a byte into the cas file.
++   The block is being written at first putbyte of the subsequent block */
++void CASSETTE_PutByte(int byte);
++#endif
++/* Set motor status: 1 - on, 0 - off */
++void CASSETTE_TapeMotor(int onoff);
++/* Advance the tape by a scanline. */
++void CASSETTE_AddScanLine(void);
++#if !HAVE_LIBA8CAS
++/* Reset cassette serial transmission; call when resseting POKEY by SKCTL. */
++void CASSETTE_ResetPOKEY(void);
++#endif
++
++/* Return size in blocks/seconds of the currently-mounted tape file. */
++unsigned int CASSETTE_GetSize(void);
++/* Return current position (block number counted from 1/second) of the mounted tape. */
++unsigned int CASSETTE_GetPosition(void);
++#if HAVE_LIBA8CAS
++/* If false, then current file's position is given in seconds. Value is
++   undefined when a tape is not inserted. */
++extern int CASSETTE_position_in_blocks;
++
++#ifdef SYNCHRONIZED_SOUND
++/* Audio output functions */
++extern int CASSETTE_play_audio;
++extern unsigned int CASSETTE_audio_volume;
++extern unsigned int CASSETTE_crosstalk_volume;
++enum {
++	CASSETTE_DEFAULT_AUDIO_VOLUME = 50, /* volume of unity gain */
++	CASSETTE_INITIAL_AUDIO_VOLUME = 75, /* tone to data level of a real recording */
++	CASSETTE_MAX_AUDIO_VOLUME = 99,
++	CASSETTE_DEFAULT_CROSSTALK_VOLUME = 5,
++	CASSETTE_MAX_CROSSTALK_VOLUME = 99
++};
++/* VALUE must be between 0 (silence) and 99 (100% crosstalk). */
++void CASSETTE_SetCrosstalkVolume(unsigned int value);
++
++void CASSETTE_InitAudio(unsigned int samplerate, unsigned int n_pokeys, int b16);
++void CASSETTE_UpdateSound(void *sndbuffer, int sndn);
++#endif /* SYNCHRONIZED_SOUND */
++
++/* Support for turbo systems */
++enum CASSETTE_TURBO_TYPE_t {
++	CASSETTE_TURBO_NONE = 0,
++	CASSETTE_TURBO_AST,
++	CASSETTE_TURBO_ATT,
++	CASSETTE_TURBO_UM,
++	CASSETTE_TURBO_BLIZZARD,
++	CASSETTE_TURBO_HARD,
++	CASSETTE_TURBO_TURBOROM,
++	CASSETTE_TURBO_2000_STICK,
++	CASSETTE_TURBO_2000F,
++	CASSETTE_TURBO_6000,
++	CASSETTE_TURBO_CS2000_A,
++	CASSETTE_TURBO_CS2000_B,
++	CASSETTE_TURBO_TAPEWIZ,
++	CASSETTE_TURBO_SUPERTURBO,
++	CASSETTE_TURBO_AUTOTURBO,
++	CASSETTE_TURBO_MKTURBO,
++	CASSETTE_TURBO_MANUAL,
++	/* Number of values in enumerator */
++	CASSETTE_TURBO_TYPE_SIZE
++};
++extern enum CASSETTE_TURBO_TYPE_t CASSETTE_turbo_type;
++void CASSETTE_SetTurboType(enum CASSETTE_TURBO_TYPE_t type);
++
++extern int CASSETTE_turbo_state;
++void CASSETTE_ToggleTurboState(void);
++void CASSETTE_SetTurboTolerance(int value);
++
++/* -1 means automatic (dynamic) tolerance */
++extern int CASSETTE_turbo_tolerance;
++enum {
++	CASSETTE_DEFAULT_TURBO_TOLERANCE = 3,
++	CASSETTE_MAX_TURBO_TOLERANCE = 99,
++	CASSETTE_TURBO_AUTO_TOLERANCE = -1
++};
++extern int CASSETTE_turbo_invert_polarity_read;
++extern int CASSETTE_turbo_invert_polarity_write;
++
++void CASSETTE_ToggleTurboPolarityRead(void);
++void CASSETTE_ToggleTurboPolarityWrite(void);
++
++#endif /* HAVE_LIBA8CAS */
++
++/* --- Functions used by patched SIO --- */
++/* -- SIO_Handler() -- */
++int CASSETTE_AddGap(int gaptime);
++/* Reads a record from tape and copies its contents (max. LENGTH bytes,
++   excluding the trailing checksum) to memory starting at address DEST_ADDR.
++   Returns FALSE if number of bytes in record doesn't equal LENGTH, or
++   checksum is incorrect, or there was a read error/end of file; otherwise
++   returns TRUE. */
++int CASSETTE_ReadToMemory(UWORD dest_addr, int length);
++/* Reads LENGTH bytes from memory starting at SRC_ADDR and writes them as
++   a record (with added checksum) to tape. Returns FALSE if there was a write
++   error, TRUE otherwise. */
++int CASSETTE_WriteFromMemory(UWORD src_addr, int length);
++/* -- Other -- */
++void CASSETTE_LeaderLoad(void);
++void CASSETTE_LeaderSave(void);
++
++/* Indicates whether the tape can be read from, ie. it's mounted and not on its
++   end. */
++extern int CASSETTE_readable;
++/* Indicates whether the tape can be written to, ie. it's mounted and not
++   read-only. */
++extern int CASSETTE_writable;
++
++/* Sample rate of data track. */
++extern unsigned int CASSETTE_data_samplerate;
++
++enum {
++	CASSETTE_DATA_SAMPLERATE_MIN=44100, /* less is undesired */
++	CASSETTE_DATA_SAMPLERATE_MAX=384000 /* more is not needed */
++};
++
++#define CASSETTE_DATA_SAMPLERATE_CPUCLOCK ((Atari800_tv_mode == Atari800_TV_PAL) ? 1773447 : 1789772)
++
++/* Signal to noise ratio in dB */
++extern int CASSETTE_turbo_signal_to_noise;
++
++enum {
++	CASSETTE_TURBO_DEFAULT_SIGNAL_TO_NOISE=40
++};
++
++void CASSETTE_SetTurboSignalToNoise(int value);
++
++/* signal amplification */
++extern float CASSETTE_amplification;
++void CASSETTE_SetAmplification(float value);
++
++/* highpass filter */
++extern unsigned int CASSETTE_highpass;
++enum {
++	CASSETTE_HIGHPASS_MAX=2000
++};
++void CASSETTE_SetHighpass(unsigned int value);
++
++#endif /* CASSETTE_H_ */
++
++#else /* !HAVE_LIBA8CAS */
++
+ #ifndef CASSETTE_H_
+ #define CASSETTE_H_
+ 
+@@ -93,3 +303,5 @@ extern int CASSETTE_readable;
+ extern int CASSETTE_writable;
+ 
+ #endif /* CASSETTE_H_ */
++
++#endif /* HAVE_LIBA8CAS */
+diff --git a/src/cassette_a8cas.c b/src/cassette_a8cas.c
+new file mode 100644
+index 00000000..e616a545
+--- /dev/null
++++ b/src/cassette_a8cas.c
+@@ -0,0 +1,1357 @@
++/*
++ * cassette.c - cassette emulation
++ *
++ * Copyright (C) 2001 Piotr Fusik
++ * Copyright (C) 2001-2011 Atari800 development team (see DOC/CREDITS)
++ * Ported to Atari800 7.3.1 and modified by St3ll4rM4n, 2026.
++ *
++ * This file is part of the Atari800 emulator project which emulates
++ * the Atari 400, 800, 800XL, 130XE, and 5200 8-bit computers.
++ *
++ * Atari800 is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ *
++ * Atari800 is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with Atari800; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
++*/
++
++#include "config.h"
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <limits.h>
++
++#include "antic.h"
++#include "atari.h"
++#include "cpu.h"
++#include "cassette.h"
++#include "cfg.h"
++#include "esc.h"
++#include "img_tape.h"
++#include "log.h"
++#include "util.h"
++#include "pokey.h"
++
++#if HAVE_LIBA8CAS
++#include "pia.h"
++#ifdef SYNCHRONIZED_SOUND
++/* Uncomment to write debug informations on audio buffer under/overflow. */
++/*#define DEBUG_AUDIO*/
++#endif /* SYNCHRONIZED_SOUND */
++#endif /* HAVE_LIBA8CAS */
++
++static IMG_TAPE_t *cassette_file = NULL;
++
++/* Time till the end of the current tape event (byte or gap), in CPU ticks. */
++static double event_time_left = 0.0;
++
++char CASSETTE_filename[FILENAME_MAX];
++CASSETTE_status_t CASSETTE_status = CASSETTE_STATUS_NONE;
++int CASSETTE_write_protect = FALSE;
++int CASSETTE_record = FALSE;
++int CASSETTE_writable = FALSE;
++int CASSETTE_readable = FALSE;
++
++char CASSETTE_description[CASSETTE_DESCRIPTION_MAX];
++
++/* For operations with SIO-patch */
++static int cassette_gapdelay = 0;	/* in ms, includes leader and all gaps */
++
++static int cassette_motor = 0;
++
++/* Holds number of ticks since a motor was turned off.
++   Motor is off initialy
++   ~20 ms looks ok*/
++#define tail_max_length_ticks 35000
++static unsigned int ticks_since_motor_off = tail_max_length_ticks;
++
++int CASSETTE_hold_start_on_reboot = 0;
++int CASSETTE_hold_start = 0;
++int CASSETTE_press_space = 0;
++/* Indicates whether the tape has ended. During saving the value is always 0;
++   during loading it is equal to (CASSETTE_GetPosition() >= CASSETTE_GetSize()). */
++static int eof_of_tape = 0;
++
++static unsigned int prev_cpu_clock;
++
++
++#if HAVE_LIBA8CAS
++int CASSETTE_position_in_blocks;
++
++static int current_signal;
++unsigned int CASSETTE_data_samplerate = 44100; /* initialize to minimal value */
++
++enum CASSETTE_TURBO_TYPE_t CASSETTE_turbo_type = CASSETTE_TURBO_NONE;
++static char const * const turbo_type_cfg_strings[CASSETTE_TURBO_TYPE_SIZE] = {
++	"NONE",
++	"AST",
++	"ATT",
++	"UM",
++	"BLIZZARD",
++	"HARD",
++	"TURBOROM",
++	"2000STICK",
++	"2000F",
++	"6000",
++	"CS2000A",
++	"CS2000B",
++	"TAPEWIZ",
++	"SUPERTURBO",
++	"AUTOTURBO",
++	"MKTURBO",
++	"MANUAL",
++};
++
++enum TURBO_CONTROL_t {
++	TURBO_CONTROL_NONE,
++	TURBO_CONTROL_MANUAL,
++	TURBO_CONTROL_DATA_OUT,
++	TURBO_CONTROL_COMMAND,
++	TURBO_CONTROL_COMMAND_MOTOR,
++	TURBO_CONTROL_PORTA_5
++};
++static enum TURBO_CONTROL_t turbo_control;
++
++enum TURBO_READ_t {
++	TURBO_READ_DATA_IN,
++	TURBO_READ_PIA_PROCEED,
++	TURBO_READ_PIA_INTERRUPT
++};
++static enum TURBO_READ_t turbo_read;
++
++enum TURBO_WRITE_t {
++	TURBO_WRITE_NONE,
++	TURBO_WRITE_COMMAND,
++	TURBO_WRITE_DATA_OUT,
++	TURBO_WRITE_PORTA_6,
++	TURBO_WRITE_TWO_TONE /* bit 3 of SKCTL affects data-out line */
++};
++static enum TURBO_WRITE_t turbo_write;
++
++enum TURBO_BIT_ORDER_t {
++	TURBO_BIT_ORDER_MSB_FIRST = 0,
++	TURBO_BIT_ORDER_LSB_FIRST = 1
++};
++static enum TURBO_BIT_ORDER_t turbo_bit_order;
++
++enum TURBO_FIRST_EDGE_t {
++	TURBO_FIRST_EDGE_FALLING = 0,
++	TURBO_FIRST_EDGE_RISING = 1
++};
++static enum TURBO_FIRST_EDGE_t turbo_first_edge;
++
++int CASSETTE_turbo_state = 0;
++static int file_turbo_state = 0;
++int CASSETTE_turbo_tolerance = CASSETTE_TURBO_AUTO_TOLERANCE;
++
++static short int turbo_lookaround = 0;
++
++int CASSETTE_turbo_invert_polarity_read = 0;
++int CASSETTE_turbo_invert_polarity_write = 0;
++int CASSETTE_turbo_signal_to_noise = CASSETTE_TURBO_DEFAULT_SIGNAL_TO_NOISE;
++float CASSETTE_amplification = 1.0f;
++unsigned int CASSETTE_highpass = 0; /* off by default */
++
++#ifdef SYNCHRONIZED_SOUND
++int CASSETTE_play_audio = 1;
++unsigned int CASSETTE_audio_volume = CASSETTE_INITIAL_AUDIO_VOLUME;
++unsigned int CASSETTE_crosstalk_volume = CASSETTE_DEFAULT_CROSSTALK_VOLUME;
++
++static struct {
++	unsigned int samplerate;
++	unsigned int n_pokeys;
++	unsigned int bit16;
++	unsigned int buf_size;
++	int write_pos;
++	double sample_pos;
++	unsigned int samples_left_in_signal;
++	UBYTE *buffer; /* When BUFFER is NULL, it indicates that audio was not initialised. */
++	double ticks_per_sample; /* CPU cycles per output sample */
++} audio = { 44100, 2, 16, 0, 0, 0.0, 0, NULL };
++#endif /* SYNCHRONIZED_SOUND */
++#endif /* HAVE_LIBA8CAS */
++
++static void CassetteWrite(int num_ticks);
++static void CassetteRead(int num_ticks);
++static void (*cassette_write_func)(int) = &CassetteWrite;
++static void (*cassette_read_func)(int) = &CassetteRead;
++
++/* Call this function after each change of
++   cassette_motor, CASSETTE_status or eof_of_tape. */
++static void UpdateFlags(void)
++{
++	CASSETTE_readable = cassette_motor &&
++	                    (CASSETTE_status == CASSETTE_STATUS_READ_WRITE ||
++	                     CASSETTE_status == CASSETTE_STATUS_READ_ONLY) &&
++	                     !eof_of_tape;
++	CASSETTE_writable = cassette_motor &&
++	                    CASSETTE_status == CASSETTE_STATUS_READ_WRITE &&
++	                    !CASSETTE_write_protect;
++}
++
++#if HAVE_LIBA8CAS
++static void UpdateTurboState(void)
++{
++	if (CASSETTE_turbo_state != file_turbo_state &&
++	    cassette_file != NULL) {
++	    if (!CASSETTE_record)
++			IMG_TAPE_SetPWMDecode(cassette_file, CASSETTE_turbo_state);
++		else
++			IMG_TAPE_SetPWMEncode(cassette_file, CASSETTE_turbo_state);
++	    file_turbo_state = CASSETTE_turbo_state;
++	}
++	/* TODO: tape motor state update */
++}
++
++static void ResetTurboState(void)
++{
++	if (CASSETTE_record && turbo_control != TURBO_CONTROL_NONE) /* FIXME */
++		if (POKEY_AUDF[POKEY_CHAN1] == 0x5 && POKEY_AUDF[POKEY_CHAN2] == 0x7 && (POKEY_SKCTL & 0x28) == 0x28)
++			CASSETTE_turbo_state = 0;			/* Looks like FSK recording */
++		else
++			CASSETTE_turbo_state = 1;			/* There is no switch when recording */
++	else {
++		switch (turbo_control) {
++		case TURBO_CONTROL_DATA_OUT:
++			CASSETTE_turbo_state = !POKEY_serial_data_output;
++			break;
++		case TURBO_CONTROL_COMMAND:
++			CASSETTE_turbo_state = !(PIA_PBCTL & 0x08);
++			break;
++		case TURBO_CONTROL_COMMAND_MOTOR:
++			CASSETTE_turbo_state = !(PIA_PBCTL & 0x08) && cassette_motor;
++			break;
++		case TURBO_CONTROL_PORTA_5:
++			CASSETTE_turbo_state = ! (((PIA_PORTA | PIA_PORTA_mask) & 0x20) >> 5);
++			break;
++		default:
++			break;
++		}
++		if (CASSETTE_turbo_type == CASSETTE_TURBO_6000) {
++			if (CASSETTE_turbo_state == 0) {
++				CASSETTE_turbo_state = 1;		/*There is no switch in Turbo 6000*/
++				file_turbo_state = 0; /* workaround to force update */
++			}
++		}
++	}
++	UpdateTurboState();
++}
++
++static void UpdateTurboTolerance(void)
++{
++	if (CASSETTE_turbo_tolerance != CASSETTE_TURBO_AUTO_TOLERANCE) {
++		unsigned short int value = CASSETTE_turbo_tolerance * USHRT_MAX / 10 / CASSETTE_MAX_TURBO_TOLERANCE;
++		IMG_TAPE_SetPWMTolerance(cassette_file, value);
++		IMG_TAPE_SetPWMLookaround(cassette_file, 0);
++	} else
++		IMG_TAPE_SetPWMLookaround(cassette_file, turbo_lookaround);
++}
++
++static void UpdateTurboSignalToNoise(void)
++{
++	if (CASSETTE_turbo_type != CASSETTE_TURBO_NONE)
++		IMG_TAPE_SetPWMSignalToNoise(cassette_file, CASSETTE_turbo_signal_to_noise);
++}
++
++static void UpdateAmplification(void)
++{
++	if (CASSETTE_turbo_type != CASSETTE_TURBO_NONE)
++		IMG_TAPE_SetAmplification(cassette_file, CASSETTE_amplification);
++}
++
++static void UpdateHighpass(void)
++{
++	if (CASSETTE_turbo_type != CASSETTE_TURBO_NONE)
++		IMG_TAPE_SetHighpass(cassette_file, CASSETTE_highpass);
++}
++
++static void UpdatePWMParams(void)
++{
++	if (CASSETTE_turbo_type != CASSETTE_TURBO_NONE) {
++		IMG_TAPE_SetPWMBitOrder(cassette_file, turbo_bit_order);
++		IMG_TAPE_SetPWMFirstEdge(cassette_file, turbo_first_edge);
++	}
++}
++
++#ifdef SYNCHRONIZED_SOUND
++static void UpdateCrosstalkVolume(void)
++{
++	float value = (float)CASSETTE_crosstalk_volume / CASSETTE_MAX_CROSSTALK_VOLUME;
++	IMG_TAPE_SetCrosstalkVolume(cassette_file, value);
++}
++#endif /* SYNCHRONIZED_SOUND */
++#endif /* HAVE_LIBA8CAS */
++
++int CASSETTE_ReadConfig(char *string, char *ptr)
++{
++	if (strcmp(string, "CASSETTE_FILENAME") == 0)
++		Util_strlcpy(CASSETTE_filename, ptr, sizeof(CASSETTE_filename));
++	else if (strcmp(string, "CASSETTE_LOADED") == 0) {
++		int value = Util_sscanbool(ptr);
++		if (value == -1)
++			return FALSE;
++		CASSETTE_status = (value ? CASSETTE_STATUS_READ_WRITE : CASSETTE_STATUS_NONE);
++	}
++	else if (strcmp(string, "CASSETTE_WRITE_PROTECT") == 0) {
++		int value = Util_sscanbool(ptr);
++		if (value == -1)
++			return FALSE;
++		CASSETTE_write_protect = value;
++	}
++#if HAVE_LIBA8CAS
++	else if (strcmp(string, "CASSETTE_DATA_SAMPLERATE") == 0)
++		return (CASSETTE_data_samplerate = Util_sscandec(ptr)) != -1;
++	else if (strcmp(string, "CASSETTE_TURBO_TYPE") == 0) {
++		int i = CFG_MatchTextParameter(ptr, turbo_type_cfg_strings, CASSETTE_TURBO_TYPE_SIZE);
++		if (i < 0)
++			return FALSE;
++		CASSETTE_SetTurboType(i);
++	}
++	else if (strcmp(string, "CASSETTE_TURBO_INVERT_POLARITY_READ") == 0)
++		return (CASSETTE_turbo_invert_polarity_read = Util_sscanbool(ptr)) != -1;
++	else if (strcmp(string, "CASSETTE_TURBO_INVERT_POLARITY_WRITE") == 0)
++		return (CASSETTE_turbo_invert_polarity_write = Util_sscanbool(ptr)) != -1;
++#ifdef SYNCHRONIZED_SOUND
++	else if (strcmp(string, "CASSETTE_PLAY_AUDIO") == 0)
++		return (CASSETTE_play_audio = Util_sscanbool(ptr)) != -1;
++	else if (strcmp(string, "CASSETTE_AUDIO_VOLUME") == 0)
++		return (CASSETTE_audio_volume = Util_sscandec(ptr)) != -1;
++	else if (strcmp(string, "CASSETTE_CROSSTALK_VOLUME") == 0) {
++		int value = Util_sscandec(ptr);
++		if (value == -1)
++			return FALSE;
++		CASSETTE_SetCrosstalkVolume(value);
++	}
++#endif /* SYNCHRONIZED_SOUND */
++#endif /* HAVE_LIBA8CAS */
++	else return FALSE;
++	return TRUE;
++}
++void CASSETTE_WriteConfig(FILE *fp)
++{
++	fprintf(fp, "CASSETTE_FILENAME=%s\n", CASSETTE_filename);
++	fprintf(fp, "CASSETTE_LOADED=%d\n", CASSETTE_status != CASSETTE_STATUS_NONE);
++	fprintf(fp, "CASSETTE_WRITE_PROTECT=%d\n", CASSETTE_write_protect);
++#if HAVE_LIBA8CAS
++	fprintf(fp, "CASSETTE_TURBO_TYPE=%s\n", turbo_type_cfg_strings[CASSETTE_turbo_type]);
++	fprintf(fp, "CASSETTE_DATA_SAMPLERATE=%d\n", CASSETTE_data_samplerate);
++#ifdef SYNCHRONIZED_SOUND
++	fprintf(fp, "CASSETTE_PLAY_AUDIO=%d\n", CASSETTE_play_audio);
++	fprintf(fp, "CASSETTE_AUDIO_VOLUME=%u\n", CASSETTE_audio_volume);
++	fprintf(fp, "CASSETTE_CROSSTALK_VOLUME=%u\n", CASSETTE_crosstalk_volume);
++#endif /* SYNCHRONIZED_SOUND */
++	fprintf(fp, "CASSETTE_TURBO_INVERT_POLARITY_READ=%d\n", CASSETTE_turbo_invert_polarity_read);
++	fprintf(fp, "CASSETTE_TURBO_INVERT_POLARITY_WRITE=%d\n", CASSETTE_turbo_invert_polarity_write);
++#endif /* HAVE_LIBA8CAS */
++}
++
++int CASSETTE_Initialise(int *argc, char *argv[])
++{
++	int i;
++	int j;
++	int protect = FALSE; /* Is write-protect requested in command line? */
++
++	prev_cpu_clock = ANTIC_CPU_CLOCK;
++
++	for (i = j = 1; i < *argc; i++) {
++		int i_a = (i + 1 < *argc);		/* is argument available? */
++		int a_m = FALSE;			/* error, argument missing! */
++#if HAVE_LIBA8CAS
++		int a_i = FALSE;			/* error, argument invalid! */
++#endif /* HAVE_LIBA8CAS */
++
++
++		if (strcmp(argv[i], "-tape") == 0) {
++			if (i_a) {
++				Util_strlcpy(CASSETTE_filename, argv[++i], sizeof(CASSETTE_filename));
++				CASSETTE_status = CASSETTE_STATUS_READ_WRITE;
++				/* Reset any write-protection read from config file. */
++				CASSETTE_write_protect = FALSE;
++			}
++			else a_m = TRUE;
++		}
++		else if (strcmp(argv[i], "-boottape") == 0) {
++			if (i_a) {
++				Util_strlcpy(CASSETTE_filename, argv[++i], sizeof(CASSETTE_filename));
++				CASSETTE_status = CASSETTE_STATUS_READ_WRITE;
++				/* Reset any write-protection read from config file. */
++				CASSETTE_write_protect = FALSE;
++				CASSETTE_hold_start = 1;
++			}
++			else a_m = TRUE;
++		}
++		else if (strcmp(argv[i], "-tape-readonly") == 0)
++			protect = TRUE;
++#if HAVE_LIBA8CAS
++		else if (strcmp(argv[i], "-tape-turbo") == 0) {
++			if (i_a) {
++				int idx = CFG_MatchTextParameter(argv[++i], turbo_type_cfg_strings, CASSETTE_TURBO_TYPE_SIZE);
++				if (idx < 0)
++					a_i = TRUE;
++				else
++					CASSETTE_SetTurboType(idx);
++			}
++			else a_m = TRUE;
++		}
++#endif /* HAVE_LIBA8CAS */
++		else {
++			if (strcmp(argv[i], "-help") == 0) {
++				Log_print("\t-tape <file>       Insert cassette image");
++				Log_print("\t-boottape <file>   Insert cassette image and boot it");
++				Log_print("\t-tape-readonly     Mark the attached cassette image as read-only");
++#if HAVE_LIBA8CAS
++				Log_print("\t-tape-turbo none|ast|att|um|blizzard|hard|turborom|2000stick|2000f|6000|cs2000a|cs2000b|tapewiz|superturbo|autoturbo|mkturbo|manual");
++				Log_print("\t                   Choose tape recorder's turbo modification");
++#endif /* HAVE_LIBA8CAS */
++			}
++			argv[j++] = argv[i];
++		}
++
++		if (a_m) {
++			Log_print("Missing argument for '%s'", argv[i]);
++			return FALSE;
++		}
++#if HAVE_LIBA8CAS
++		else if (a_i) {
++			Log_print("Invalid argument for '%s'", argv[--i]);
++			return FALSE;
++		}
++#endif /* HAVE_LIBA8CAS */
++	}
++
++	*argc = j;
++
++	/* If CASSETTE_status was set in this function or in CASSETTE_ReadConfig(),
++	   then tape is to be mounted. */
++	if (CASSETTE_status != CASSETTE_STATUS_NONE && CASSETTE_filename[0] != '\0') {
++		/* Tape is mounted unprotected by default - overrun it if needed. */
++		protect = protect || CASSETTE_write_protect;
++		if (!CASSETTE_Insert(CASSETTE_filename)) {
++			CASSETTE_status = CASSETTE_STATUS_NONE;
++			Log_print("Cannot open cassette image %s", CASSETTE_filename);
++		}
++		else if (protect)
++			CASSETTE_ToggleWriteProtect();
++	}
++
++	return TRUE;
++}
++
++void CASSETTE_Exit(void)
++{
++	CASSETTE_Remove();
++#if HAVE_LIBA8CAS && defined(SYNCHRONIZED_SOUND)
++	if (audio.buffer != NULL) {
++		free(audio.buffer);
++	}
++#endif
++}
++
++int CASSETTE_Insert(const char *filename)
++{
++	int writable;
++	int is_raw;
++	char const *description;
++
++	IMG_TAPE_t *file = IMG_TAPE_Open(filename, &writable, &is_raw, &description);
++	if (file == NULL)
++		return FALSE;
++
++	CASSETTE_Remove();
++	cassette_file = file;
++	/* Guard against providing CASSETTE_filename as parameter. */
++	if (CASSETTE_filename != filename)
++		strcpy(CASSETTE_filename, filename);
++	eof_of_tape = 0;
++
++	CASSETTE_status = (writable ? CASSETTE_STATUS_READ_WRITE : CASSETTE_STATUS_READ_ONLY);
++	event_time_left = 0.0;
++	if (description != NULL)
++		Util_strlcpy(CASSETTE_description, description, sizeof(CASSETTE_description));
++
++	CASSETTE_write_protect = FALSE;
++	CASSETTE_record = FALSE;
++	UpdateFlags();
++
++	cassette_gapdelay = 0;
++
++#if HAVE_LIBA8CAS
++	CASSETTE_data_samplerate = IMG_TAPE_GetSamplerate(cassette_file);
++	if (CASSETTE_data_samplerate == 0) /* to be fixed in the future at least in some cases */
++#ifdef SYNCHRONIZED_SOUND
++		CASSETTE_data_samplerate = audio.samplerate; /* default */
++#else /* SYNCHRONIZED_SOUND */
++		CASSETTE_data_samplerate = 44100; /* default */
++#endif /* SYNCHRONIZED_SOUND */
++	CASSETTE_position_in_blocks = IMG_TAPE_PositionInBlocks(cassette_file);
++	file_turbo_state = 0;
++	CASSETTE_SetTurboType(CASSETTE_turbo_type);
++	UpdateTurboTolerance();
++	UpdateTurboSignalToNoise();
++	UpdateAmplification();
++	UpdateHighpass();
++	UpdatePWMParams();
++#ifdef SYNCHRONIZED_SOUND
++	audio.sample_pos = 0.0;
++	audio.samples_left_in_signal = 0;
++	IMG_TAPE_SetAudio(cassette_file, audio.samplerate, (audio.bit16 ? 16 : 8));
++	UpdateCrosstalkVolume();
++#endif /* SYNCHRONIZED_SOUND */
++#endif /* HAVE_LIBA8CAS */
++
++	if (is_raw)
++		return 2;
++	else
++		return TRUE;
++}
++
++void CASSETTE_Remove(void)
++{
++	if (cassette_file != NULL) {
++		IMG_TAPE_Close(cassette_file);
++		cassette_file = NULL;
++	}
++	CASSETTE_status = CASSETTE_STATUS_NONE;
++	CASSETTE_description[0] = '\0';
++#if HAVE_LIBA8CAS
++#ifdef SYNCHRONIZED_SOUND
++	CASSETTE_data_samplerate = audio.samplerate;
++#else
++	CASSETTE_data_samplerate = 44100;
++#endif /* SYNCHRONIZED_SOUND */
++#endif /* HAVE_LIBA8CAS */
++	UpdateFlags();
++}
++
++static int CreateBlankImage(IMG_TAPE_format_t format, char const *filename, char const *description)
++{
++	IMG_TAPE_t *file;
++
++#if HAVE_LIBA8CAS && defined(SYNCHRONIZED_SOUND)
++	/* samplerate (btw: bit depth too) must be set before audio file is created.
++	    can't be changed afterwards */
++	file = IMG_TAPE_Create(filename, format, description, CASSETTE_data_samplerate);
++#else
++	file = IMG_TAPE_Create(filename, format, description);
++#endif
++	if (file == NULL)
++		return FALSE;
++
++	CASSETTE_Remove(); /* Unmount any previous tape image */
++	cassette_file = file;
++	Util_strlcpy(CASSETTE_filename, filename, sizeof(CASSETTE_filename));
++	if (description != NULL)
++		Util_strlcpy(CASSETTE_description, description, sizeof(CASSETTE_description));
++	CASSETTE_status = CASSETTE_STATUS_READ_WRITE;
++	event_time_left = 0.0;
++	cassette_gapdelay = 0;
++	eof_of_tape = 0;
++	CASSETTE_record = TRUE;
++	CASSETTE_write_protect = FALSE;
++	UpdateFlags();
++
++#if HAVE_LIBA8CAS
++	CASSETTE_data_samplerate = IMG_TAPE_GetSamplerate(cassette_file);
++	CASSETTE_position_in_blocks = IMG_TAPE_PositionInBlocks(cassette_file);
++	file_turbo_state = 0;
++	CASSETTE_SetTurboType(CASSETTE_turbo_type);
++	UpdateTurboTolerance();
++	UpdateTurboSignalToNoise();
++	UpdateAmplification();
++	UpdateHighpass();
++	UpdatePWMParams();
++#ifdef SYNCHRONIZED_SOUND
++	audio.sample_pos = 0.0;
++	audio.samples_left_in_signal = 0;
++	IMG_TAPE_SetAudio(cassette_file, audio.samplerate, (audio.bit16 ? 16 : 8)); /* This does NOT affect audio file after it is cretated */
++	UpdateCrosstalkVolume();
++#endif /* SYNCHRONIZED_SOUND */
++#endif /* HAVE_LIBA8CAS */
++
++	return TRUE;
++}
++
++int CASSETTE_CreateCAS(const char *filename, char const *description)
++{
++	return CreateBlankImage(IMG_TAPE_FORMAT_CAS, filename, description);
++}
++
++#if HAVE_LIBA8CAS
++
++int CASSETTE_CreateHEX(char const *filename, char *description)
++{
++	return CreateBlankImage(IMG_TAPE_FORMAT_HEX, filename, description);
++}
++
++int CASSETTE_CreateWAV(char const *filename)
++{
++	return CreateBlankImage(IMG_TAPE_FORMAT_WAV, filename, NULL);
++}
++
++int CASSETTE_CreateRaw(char const *filename)
++{
++	return CreateBlankImage(IMG_TAPE_FORMAT_RAW, filename, NULL);
++}
++#endif /* HAVE_LIBA8CAS */
++
++unsigned int CASSETTE_GetPosition(void)
++{
++	if (cassette_file == NULL)
++		return 0;
++#if HAVE_LIBA8CAS
++	if (CASSETTE_position_in_blocks)
++#endif /* HAVE_LIBA8CAS */
++		return IMG_TAPE_GetPosition(cassette_file) + 1;
++#if HAVE_LIBA8CAS
++	else
++		return IMG_TAPE_GetPosition(cassette_file) / CASSETTE_data_samplerate;
++#endif /* HAVE_LIBA8CAS */
++}
++
++unsigned int CASSETTE_GetSize(void)
++{
++	if (cassette_file == NULL)
++		return 0;
++#if HAVE_LIBA8CAS
++	if (CASSETTE_position_in_blocks)
++#endif /* HAVE_LIBA8CAS */
++		return IMG_TAPE_GetSize(cassette_file);
++#if HAVE_LIBA8CAS
++	else
++		return IMG_TAPE_GetSize(cassette_file) / CASSETTE_data_samplerate;
++#endif /* HAVE_LIBA8CAS */
++}
++
++void CASSETTE_Seek(unsigned int position)
++{
++	if (cassette_file != NULL) {
++#if HAVE_LIBA8CAS
++		if (CASSETTE_position_in_blocks) {
++#endif /* HAVE_LIBA8CAS */
++			if (position > 0)
++				position --;
++			IMG_TAPE_Seek(cassette_file, position);
++#if HAVE_LIBA8CAS
++		} else
++			IMG_TAPE_Seek(cassette_file, position *  CASSETTE_data_samplerate);
++#endif /* HAVE_LIBA8CAS */
++		event_time_left = 0.0;
++		eof_of_tape = 0;
++		CASSETTE_record = FALSE;
++#if HAVE_LIBA8CAS && defined(SYNCHRONIZED_SOUND)
++		audio.samples_left_in_signal = 0;
++#endif /* HAVE_LIBA8CAS && defined(SYNCHORNIZED_SOUND) */
++		UpdateFlags();
++#if HAVE_LIBA8CAS
++	    if (cassette_file != NULL) {
++		    UpdateTurboTolerance();
++		    UpdateTurboSignalToNoise();
++		    UpdateAmplification();
++		    UpdateHighpass();
++		    UpdatePWMParams();
++		}
++		CASSETTE_turbo_state = 0;
++		ResetTurboState();
++#endif /* HAVE_LIBA8CAS */
++	}
++}
++
++int CASSETTE_IsRecording(void)
++{
++	return CASSETTE_record && CASSETTE_writable;
++}
++
++int CASSETTE_IOLineStatus(void)
++{
++	/* if motor off and EOF return always 1 (equivalent the mark tone) */
++	if (!CASSETTE_readable || CASSETTE_record) {
++		return 1;
++	}
++	if (!ESC_enable_sio_patch)
++		CASSETTE_AddScanLine();
++
++#if HAVE_LIBA8CAS
++	if (CASSETTE_turbo_state && CASSETTE_turbo_invert_polarity_read)
++		return !(int)current_signal;
++	else
++		return (int)current_signal;
++#else /* HAVE_LIBA8CAS */
++	return IMG_TAPE_SerinStatus(cassette_file, (int)event_time_left);
++#endif /* HAVE_LIBA8CAS */
++}
++
++#if !HAVE_LIBA8CAS
++void CASSETTE_PutByte(int byte)
++{
++	if (!ESC_enable_sio_patch && CASSETTE_writable && CASSETTE_record)
++		IMG_TAPE_WriteByte(cassette_file, byte, POKEY_AUDF[POKEY_CHAN3] + POKEY_AUDF[POKEY_CHAN4]*0x100);
++}
++#endif /* HAVE_LIBA8CAS */
++
++/* set motor status
++ 1 - on, 0 - off
++ remark: the real evaluation is done in AddScanLine*/
++void CASSETTE_TapeMotor(int onoff)
++{
++	if (cassette_motor != onoff) {
++		if (!onoff && CASSETTE_record) /* turning off after recording */
++			ticks_since_motor_off = 0;
++		if (CASSETTE_record && CASSETTE_writable)
++			/* Recording disabled, flush the tape */
++			IMG_TAPE_Flush(cassette_file);
++		cassette_motor = onoff;
++		UpdateFlags();
++#if HAVE_LIBA8CAS
++		ResetTurboState();
++#endif /* HAVE_LIBA8CAS */
++	}
++}
++
++int CASSETTE_ToggleWriteProtect(void)
++{
++	if (CASSETTE_status != CASSETTE_STATUS_READ_WRITE)
++		return FALSE;
++	CASSETTE_write_protect = !CASSETTE_write_protect;
++	UpdateFlags();
++#if HAVE_LIBA8CAS
++	UpdateTurboState();
++#endif /* HAVE_LIBA8CAS */
++	return TRUE;
++}
++
++int CASSETTE_ToggleRecord(void)
++{
++	if (CASSETTE_status == CASSETTE_STATUS_NONE)
++		return FALSE;
++	CASSETTE_record = !CASSETTE_record;
++	if (CASSETTE_record) {
++		eof_of_tape = FALSE;
++		/* Recording starts where the head is, not at the end of the signal
++		   that was being played. */
++		IMG_TAPE_Unplayed(cassette_file, event_time_left / (114.0 * Atari800_tv_mode *
++			(Atari800_tv_mode == Atari800_TV_PAL ? Atari800_FPS_PAL : Atari800_FPS_NTSC)));
++	}
++	else
++		/* Recording disabled, flush the tape */
++		IMG_TAPE_Flush(cassette_file);
++#ifdef SYNCHRONIZED_SOUND
++	/* Whatever was being played is gone once the head records. */
++	audio.samples_left_in_signal = 0;
++#endif
++	event_time_left = 0.0;
++	UpdateFlags();
++#if HAVE_LIBA8CAS
++	CASSETTE_turbo_state=0;
++	file_turbo_state=0;
++	ResetTurboState();
++#endif /* HAVE_LIBA8CAS */
++	/* Return FALSE to indicate that recording will not work. */
++	return !CASSETTE_record || (CASSETTE_status == CASSETTE_STATUS_READ_WRITE && !CASSETTE_write_protect);
++}
++
++#if HAVE_LIBA8CAS
++void CASSETTE_ToggleTurboState(void)
++{
++	CASSETTE_turbo_state = !CASSETTE_turbo_state;
++	UpdateTurboState();
++}
++
++void CASSETTE_SetTurboType(enum CASSETTE_TURBO_TYPE_t type)
++{
++	CASSETTE_turbo_type = type;
++	turbo_read = TURBO_READ_DATA_IN;
++	switch (type) {
++	case CASSETTE_TURBO_AST:
++	case CASSETTE_TURBO_ATT:
++	case CASSETTE_TURBO_UM:
++		turbo_control = TURBO_CONTROL_COMMAND;
++		turbo_write = TURBO_WRITE_COMMAND;
++		turbo_bit_order = TURBO_BIT_ORDER_LSB_FIRST;
++		turbo_first_edge = TURBO_FIRST_EDGE_RISING;
++		turbo_lookaround = 10;
++		break;
++	case CASSETTE_TURBO_BLIZZARD:
++		turbo_control = TURBO_CONTROL_DATA_OUT;
++		turbo_write = TURBO_WRITE_DATA_OUT;
++		turbo_bit_order = TURBO_BIT_ORDER_MSB_FIRST;
++		turbo_first_edge = TURBO_FIRST_EDGE_FALLING;
++		turbo_lookaround = 10;
++		break;
++	case CASSETTE_TURBO_HARD:
++		/* PWM circuit is enabled by asserting COMMAND and turning on the motor. */
++		turbo_control = TURBO_CONTROL_COMMAND_MOTOR;
++		turbo_write = TURBO_WRITE_TWO_TONE;
++		turbo_bit_order = TURBO_BIT_ORDER_MSB_FIRST;
++		turbo_first_edge = TURBO_FIRST_EDGE_RISING;
++		turbo_lookaround = 10;
++		break;
++	case CASSETTE_TURBO_TURBOROM:
++		turbo_control = TURBO_CONTROL_COMMAND;
++		turbo_write = TURBO_WRITE_COMMAND;
++		turbo_bit_order = TURBO_BIT_ORDER_LSB_FIRST;
++		turbo_first_edge = TURBO_FIRST_EDGE_RISING;
++		turbo_lookaround = 10;
++		break;
++	case CASSETTE_TURBO_2000_STICK:
++		turbo_control = TURBO_CONTROL_PORTA_5;
++		turbo_write = TURBO_WRITE_PORTA_6;
++		turbo_bit_order = TURBO_BIT_ORDER_MSB_FIRST;
++		turbo_first_edge = TURBO_FIRST_EDGE_FALLING;
++		turbo_lookaround = 10;
++		break;
++	case CASSETTE_TURBO_2000F:
++		turbo_control = TURBO_CONTROL_COMMAND;
++		turbo_write = TURBO_WRITE_DATA_OUT;
++		turbo_bit_order = TURBO_BIT_ORDER_MSB_FIRST;
++		turbo_first_edge = TURBO_FIRST_EDGE_FALLING;
++		turbo_lookaround = 10;
++		break;
++	case CASSETTE_TURBO_6000:
++		turbo_control = TURBO_CONTROL_MANUAL;
++		turbo_write = TURBO_WRITE_DATA_OUT;
++		turbo_read = TURBO_READ_PIA_PROCEED;
++		turbo_bit_order = TURBO_BIT_ORDER_MSB_FIRST;
++		turbo_first_edge = TURBO_FIRST_EDGE_RISING;
++		turbo_lookaround = 10;
++		break;
++	case CASSETTE_TURBO_CS2000_A:
++		turbo_control = TURBO_CONTROL_COMMAND;
++		turbo_write = TURBO_WRITE_DATA_OUT;
++		turbo_bit_order = TURBO_BIT_ORDER_MSB_FIRST;
++		turbo_first_edge = TURBO_FIRST_EDGE_FALLING;
++		turbo_lookaround = 10;
++		break;
++	case CASSETTE_TURBO_CS2000_B:
++		turbo_control = TURBO_CONTROL_COMMAND;
++		turbo_write = TURBO_WRITE_TWO_TONE;
++		turbo_bit_order = TURBO_BIT_ORDER_MSB_FIRST;
++		turbo_first_edge = TURBO_FIRST_EDGE_FALLING;
++		turbo_lookaround = 10;
++		break;
++	case CASSETTE_TURBO_TAPEWIZ:
++		turbo_control = TURBO_CONTROL_COMMAND;
++		turbo_write = TURBO_WRITE_DATA_OUT;
++		turbo_read = TURBO_READ_PIA_INTERRUPT;
++		turbo_bit_order = TURBO_BIT_ORDER_MSB_FIRST;
++		turbo_first_edge = TURBO_FIRST_EDGE_FALLING;
++		turbo_lookaround = 10;
++		break;
++	case CASSETTE_TURBO_SUPERTURBO:
++		turbo_control = TURBO_CONTROL_COMMAND;
++		turbo_write = TURBO_WRITE_TWO_TONE;
++		turbo_bit_order = TURBO_BIT_ORDER_MSB_FIRST;
++		turbo_first_edge = TURBO_FIRST_EDGE_RISING;
++		turbo_lookaround = 10;
++		break;
++	case CASSETTE_TURBO_AUTOTURBO:
++		turbo_control = TURBO_CONTROL_COMMAND;
++		turbo_write = TURBO_WRITE_TWO_TONE;
++		turbo_bit_order = TURBO_BIT_ORDER_MSB_FIRST;
++		turbo_first_edge = TURBO_FIRST_EDGE_FALLING;
++		turbo_lookaround = 10;
++		break;
++	case CASSETTE_TURBO_MKTURBO:
++		turbo_control = TURBO_CONTROL_COMMAND;
++		turbo_write = TURBO_WRITE_COMMAND;
++		turbo_bit_order = TURBO_BIT_ORDER_LSB_FIRST;
++		turbo_first_edge = TURBO_FIRST_EDGE_FALLING;
++		CASSETTE_turbo_invert_polarity_write = 1;
++		turbo_lookaround = 10;
++		break;
++	case CASSETTE_TURBO_MANUAL:
++		turbo_control = TURBO_CONTROL_MANUAL;
++		turbo_write = TURBO_WRITE_DATA_OUT;
++		turbo_bit_order = TURBO_BIT_ORDER_MSB_FIRST;
++		turbo_first_edge = TURBO_FIRST_EDGE_RISING;
++		turbo_lookaround = 10;
++		break;
++	default:
++		turbo_control = TURBO_CONTROL_NONE;
++		turbo_write = TURBO_WRITE_NONE;
++		turbo_lookaround = 0;
++	}
++	turbo_lookaround = ceil((float)turbo_lookaround * CASSETTE_data_samplerate/48000);
++	CASSETTE_turbo_state = 0;
++	if (cassette_file != NULL) {
++		UpdateTurboTolerance();
++		UpdateTurboSignalToNoise();
++		UpdateAmplification();
++		UpdateHighpass();
++		UpdatePWMParams();
++	}
++	ResetTurboState();
++}
++
++void CASSETTE_ToggleTurboPolarityRead(void)
++{
++	CASSETTE_turbo_invert_polarity_read = !CASSETTE_turbo_invert_polarity_read;
++}
++
++void CASSETTE_ToggleTurboPolarityWrite(void)
++{
++	CASSETTE_turbo_invert_polarity_write = !CASSETTE_turbo_invert_polarity_write;
++}
++
++void CASSETTE_SetTurboTolerance(int value)
++{
++	CASSETTE_turbo_tolerance = value;
++	if (cassette_file != NULL)
++		UpdateTurboTolerance();
++}
++
++void CASSETTE_SetTurboSignalToNoise(int value)
++{
++	CASSETTE_turbo_signal_to_noise = value;
++	if (cassette_file != NULL)
++		UpdateTurboSignalToNoise();
++}
++
++void CASSETTE_SetAmplification(float value)
++{
++	CASSETTE_amplification = value;
++	if (cassette_file != NULL)
++		UpdateAmplification();
++}
++
++void CASSETTE_SetHighpass(unsigned int value)
++{
++	CASSETTE_highpass = value;
++	if (cassette_file != NULL)
++		UpdateHighpass();
++}
++
++#ifdef SYNCHRONIZED_SOUND
++void CASSETTE_SetCrosstalkVolume(unsigned int value)
++{
++	CASSETTE_crosstalk_volume = value;
++	if (cassette_file != NULL)
++		UpdateCrosstalkVolume();
++}
++
++
++/* 16 bit mixing */
++static void mix(SWORD *dst, SWORD *src, int sndn, int volume)
++{
++	int s1;
++	SWORD s2;
++	int val;
++
++	while (sndn--) {
++		s1 = (int) *src;
++		s1 = s1*volume/CASSETTE_DEFAULT_AUDIO_VOLUME;
++		s2 = *dst;
++		src++;
++		val = s1 + s2;
++		if (val > 32767) val = 32767;
++		if (val < -32768) val = -32768;
++		*dst++ = val;
++		if (audio.n_pokeys == 2) {
++			s2 = *dst;
++			val = s1 + s2;
++			if (val > 32767) val = 32767;
++			if (val < -32768) val = -32768;
++			*dst++ = val;
++		}
++	}
++}
++
++/* 8 bit mixing */
++static void mix8(UBYTE *dst, UBYTE *src, int sndn, int volume)
++{
++	SWORD s1, s2;
++	SWORD val;
++
++	while (sndn--) {
++		s1 = (SWORD)(*src) - 0x80;
++		s1 = s1*volume/CASSETTE_DEFAULT_AUDIO_VOLUME;
++		s2 = (SWORD)(*dst) - 0x80;
++		src++;
++		val = s1 + s2;
++		if (val > 127) val = 127;
++		if (val < -128) val = -128;
++		*dst++ = (UBYTE)(val + 0x80);
++		if (audio.n_pokeys == 2) {
++			s2 = (SWORD)(*dst) - 0x80;
++			val = s1 + s2;
++			if (val > 127) val = 127;
++			if (val < -128) val = -128;
++			*dst++ = (UBYTE)(val + 0x80);
++		}
++	}
++}
++
++static void WriteSilence(int num_samples)
++{
++	if (audio.bit16)
++		memset(audio.buffer + (audio.write_pos << 1), 0, num_samples << 1);
++	else
++		memset(audio.buffer + audio.write_pos, 127, num_samples);
++	audio.write_pos += num_samples;
++}
++
++static void CassetteWriteAudio(int num_ticks)
++{
++	int num_samples = 0;
++	unsigned int audio_samples = 0;
++	unsigned int predicted_audio_samples;
++	int curr_sig;
++
++	unsigned int ticks_per_frame = Atari800_tv_mode*114;
++	double CASSETTE_samples_per_frame = (double)CASSETTE_data_samplerate/(Atari800_tv_mode == Atari800_TV_PAL ? Atari800_FPS_PAL : Atari800_FPS_NTSC);
++	double CASSETTE_ticks_per_sample = (double)ticks_per_frame / CASSETTE_samples_per_frame;
++	double samplerate_ratio = (double)CASSETTE_data_samplerate / audio.samplerate;
++
++	event_time_left -= num_ticks;
++	if (event_time_left < 0.0) {
++		num_samples = ceil((-event_time_left) / CASSETTE_ticks_per_sample);
++		event_time_left += num_samples * CASSETTE_ticks_per_sample;
++	}
++
++	predicted_audio_samples = ceil(num_samples / samplerate_ratio);
++	if ((audio.bit16 ? (audio.write_pos + predicted_audio_samples) << 1 : audio.write_pos + predicted_audio_samples) > audio.buf_size) {
++/*		Log_print("Cassette audio buffer overload: %f", event_time_left);*/
++		audio.write_pos = 0;
++	}
++
++	if (CASSETTE_writable || ticks_since_motor_off < tail_max_length_ticks) {
++		if (CASSETTE_turbo_state) {
++			switch(turbo_write) {
++			case TURBO_WRITE_DATA_OUT:
++				curr_sig = POKEY_serial_data_output; /* bit 7 skctl: 1 gives 0V, 0 gives 5V */
++				break;
++			case TURBO_WRITE_COMMAND:
++				curr_sig = !PIA_CB2; /* opposite to bit 7 of SKCTL: 1 gives 5V, 0 gives 0V */
++				break;
++			case TURBO_WRITE_PORTA_6:
++				curr_sig = ((PIA_PORTA | PIA_PORTA_mask) & 0x40) >> 6;
++				break;
++			case TURBO_WRITE_TWO_TONE:
++				curr_sig = (POKEY_SKCTL & 0x08) >> 3;  /* like bit 7: 1 gives ~1.9V, 0 gives 5V */
++				break;
++			default:
++				curr_sig = POKEY_serial_data_output;
++			}
++			if (CASSETTE_turbo_invert_polarity_write)
++				curr_sig = !curr_sig;
++		}
++		else
++			curr_sig = POKEY_serial_data_output;
++
++		if (!IMG_TAPE_WriteWithAudio(cassette_file, num_samples, curr_sig,
++		    audio.buffer + (audio.bit16 ? audio.write_pos << 1 : audio.write_pos), &audio_samples)) {
++			WriteSilence(predicted_audio_samples);
++			return;
++		}
++		audio.write_pos += audio_samples;
++		if (!CASSETTE_writable)
++			ticks_since_motor_off += num_ticks;
++	} else {
++		WriteSilence(predicted_audio_samples);
++	}
++}
++
++static void CassetteReadAudio(int num_ticks)
++{
++	int num_samples = 0;
++
++	if (CASSETTE_readable) {
++		event_time_left -= num_ticks;
++		while (event_time_left < 0.0) {
++			if (audio.samples_left_in_signal > 0) {
++				int free_space = (int)((audio.bit16 ? audio.buf_size >> 1 : audio.buf_size) - audio.write_pos);
++				unsigned int samples_to_read;
++				if (free_space == 0) {
++					audio.write_pos = 0;
++#ifdef DEBUG_AUDIO
++					Log_print("Audio buffer overflow by %u samples", audio.samples_left_in_signal);
++#endif /* DEBUG_AUDIO */
++					continue;
++				}
++				samples_to_read = (free_space < audio.samples_left_in_signal ? free_space : audio.samples_left_in_signal);
++				IMG_TAPE_ReadAudio(cassette_file, audio.buffer + (audio.bit16 ? audio.write_pos << 1 : audio.write_pos), samples_to_read);
++				audio.samples_left_in_signal -= samples_to_read;
++				audio.sample_pos += samples_to_read * audio.ticks_per_sample;
++				audio.write_pos += samples_to_read;
++				continue;
++			}
++
++			{
++				double length;
++				if (!IMG_TAPE_ReadWithAudio(cassette_file, &length, &current_signal, &audio.samples_left_in_signal)) {
++					/* Ignore the eventual error, assume it is the end of file */
++					eof_of_tape = 1;
++					UpdateFlags();
++					break;
++				}
++				event_time_left += length;
++			}
++		}
++	}
++
++	audio.sample_pos -= num_ticks;
++	if (audio.sample_pos < 0.0) {
++		num_samples = ceil((-audio.sample_pos) / audio.ticks_per_sample);
++		audio.sample_pos += num_samples * audio.ticks_per_sample;
++	}
++
++	{
++		int free_space = (int)((audio.bit16 ? audio.buf_size >> 1 : audio.buf_size) - audio.write_pos);
++		if (free_space < num_samples) {
++#ifdef DEBUG_AUDIO
++			Log_print("Audio buffer overflow by %u samples", num_samples);
++#endif /* DEBUG_AUDIO */
++			audio.write_pos = 0;
++		}
++	}
++
++	if (CASSETTE_readable) {
++		int free_space = (int)((audio.bit16 ? audio.buf_size >> 1 : audio.buf_size) - audio.write_pos);
++		unsigned int samples_to_read = (free_space > audio.samples_left_in_signal ? audio.samples_left_in_signal : free_space);
++#ifdef DEBUG_AUDIO
++		if (samples_to_read < num_samples)
++			Log_print("Not enough samples to read: %i", num_samples - samples_to_read);
++#endif /* DEBUG_AUDIO */
++		IMG_TAPE_ReadAudio(cassette_file, audio.buffer + (audio.bit16 ? audio.write_pos << 1 : audio.write_pos), samples_to_read);
++		audio.write_pos += samples_to_read;
++		audio.samples_left_in_signal -= samples_to_read;
++		num_samples -= samples_to_read;
++		if (num_samples < 0)
++			audio.sample_pos -= num_samples * audio.ticks_per_sample;
++	}
++
++	if (num_samples > 0)
++		WriteSilence(num_samples);
++}
++
++void CASSETTE_InitAudio(unsigned int samplerate, unsigned int n_pokeys, int b16)
++{
++	audio.samplerate = samplerate;
++	audio.n_pokeys = n_pokeys;
++	audio.bit16 = b16;
++	if (audio.buffer != NULL) {
++		free(audio.buffer);
++	}
++	/* AUDIO.BUF_SIZE has to be a few (5 is OK) bytes larger than needed,
++	   because number of CPU cycles per frame is not constant - it varies
++	   a bit because CPU emulation stops only after performing a full 6502
++	   instruction (which can last 2 to 6 cycles). */
++	audio.ticks_per_sample = (double)(Atari800_tv_mode * 114)
++		* (Atari800_tv_mode == Atari800_TV_PAL ? Atari800_FPS_PAL : Atari800_FPS_NTSC) / samplerate;
++	audio.buf_size = ((unsigned int)ceil((double)samplerate / (Atari800_tv_mode == Atari800_TV_PAL ? Atari800_FPS_PAL : Atari800_FPS_NTSC)) + 5) * (b16 ? 2 : 1);
++	audio.buffer = Util_malloc(audio.buf_size);
++
++	audio.write_pos = 0;
++	audio.sample_pos = 0.0;
++	if (cassette_file != NULL)
++		IMG_TAPE_SetAudio(cassette_file, samplerate, (b16 ? 16 : 8));
++	cassette_write_func = &CassetteWriteAudio;
++	cassette_read_func = &CassetteReadAudio;
++	if (CASSETTE_status == CASSETTE_STATUS_NONE) /* only if cassette is not inserted */
++		CASSETTE_data_samplerate = audio.samplerate; /* initialize to audio frequency */
++}
++
++void CASSETTE_UpdateSound(void *sndbuffer, int sndn)
++{
++	unsigned int numsamples = audio.write_pos;
++	if (ESC_enable_sio_patch) {
++		/* When SIO patch is active, CASSETTE_AddScanLine is not
++		   called. Therefore we must update PREV_CPU_CLOCK here, so
++		   that CASSETTE_AddScanLine won't fail horribly when the SIO
++		   patch is turned off. */
++		prev_cpu_clock = ANTIC_CPU_CLOCK;
++		return;
++	}
++	if (!CASSETTE_play_audio || CASSETTE_audio_volume == 0)
++		return;
++	if (audio.n_pokeys == 2)
++		sndn >>= 1;
++
++	if (numsamples >= sndn) {
++/*		Log_print("Update reserve: %i, sndn=%i, %i", numsamples - sndn, sndn, audio.buf_size);*/
++		numsamples = sndn;
++	}
++/*	else {
++		Log_print("Update underflow: %i", sndn - numsamples);
++	}*/
++	if (audio.bit16)
++		mix((SWORD *)sndbuffer, (SWORD *)audio.buffer, numsamples, CASSETTE_audio_volume);
++	else
++		mix8((UBYTE *)sndbuffer, (UBYTE *)audio.buffer, numsamples, CASSETTE_audio_volume);
++	if (numsamples >= sndn) {
++		/* Audio buffer's size (numsamples) is computed in CASSETTE_InitAudio()
++		   according to the number of samples per frame, so it is at most a few bytes
++		   larger that sndn. Therefore the copying below would copy only a few
++		   bytes. It's easier and simpler to do that instead of maintaining a
++		   circular buffer. */
++		if (audio.bit16)
++			memmove(audio.buffer, audio.buffer + (sndn << 1), (audio.write_pos - sndn) << 1);
++		else
++			memmove(audio.buffer, audio.buffer + sndn, audio.write_pos - sndn);
++		audio.write_pos -= sndn;
++	} else {
++		audio.write_pos = 0;
++	}
++}
++#endif /* SYNCHRONIZED_SOUND */
++#endif /* HAVE_LIBA8CAS */
++
++static void CassetteWrite(int num_ticks)
++{
++#if HAVE_LIBA8CAS
++	int curr_sig;
++
++	if (CASSETTE_turbo_state) {
++		switch(turbo_write) {
++		case TURBO_WRITE_DATA_OUT:
++			curr_sig = POKEY_serial_data_output; /* bit 7 skctl: 1 gives 0V, 0 gives 5V */
++			break;
++		case TURBO_WRITE_COMMAND:
++			curr_sig = !PIA_CB2; /* opposite to bit 7 of SKCTL: 1 gives 5V, 0 gives 0V */
++			break;
++		case TURBO_WRITE_PORTA_6:
++			curr_sig = ((PIA_PORTA | PIA_PORTA_mask) & 0x40) >> 6;
++			break;
++		case TURBO_WRITE_TWO_TONE:
++			curr_sig = (POKEY_SKCTL & 0x08) >> 3;  /* like bit 7: 1 gives ~1.9V, 0 gives 5V */
++			break;
++		default:
++			curr_sig = POKEY_serial_data_output;
++		}
++		if (CASSETTE_turbo_invert_polarity_write)
++			curr_sig = !curr_sig;
++	}
++	else
++		curr_sig = POKEY_serial_data_output;
++#endif /* HAVE_LIBA8CAS */
++
++/*	Log_print("caswrite: num_samples=%i", num_samples);*/
++	if (CASSETTE_writable) {
++/*	Log_print("addscanline: numsamples=%i, signal=%u, tick=%i", num_samples, POKEY_serial_data_output, ANTIC_CPU_CLOCK);*/
++#if HAVE_LIBA8CAS
++		IMG_TAPE_Write(cassette_file, num_ticks, curr_sig);
++#else
++		IMG_TAPE_WriteAdvance(cassette_file, num_ticks);
++#endif /* HAVE_LIBA8CAS */
++	}
++}
++
++static void CassetteRead(int num_ticks)
++{
++	if (CASSETTE_readable) {
++		event_time_left -= num_ticks;
++		while (event_time_left < 0.0) {
++			unsigned int length;
++#if HAVE_LIBA8CAS
++			if (!IMG_TAPE_Read(cassette_file, &length, &current_signal)) {
++#else
++			if (!IMG_TAPE_Read(cassette_file, &length)) {
++#endif /* HAVE_LIBA8CAS */
++				/* Ignore the eventual error, assume it is the end of file */
++				eof_of_tape = 1;
++				UpdateFlags();
++				return;
++			}
++			event_time_left += length;
++/*			Log_print("event_time_left: %f", event_time_left);*/
++		}
++	}
++}
++
++void CASSETTE_AddScanLine(void)
++{
++	int num_ticks = (int)(ANTIC_CPU_CLOCK - prev_cpu_clock);
++	prev_cpu_clock = ANTIC_CPU_CLOCK;
++#if HAVE_LIBA8CAS
++	ResetTurboState();
++#endif /* HAVE_LIBA8CAS */
++
++	if (CASSETTE_record)
++		(*cassette_write_func)(num_ticks);
++	else
++		(*cassette_read_func)(num_ticks);
++}
++
++/* --- Functions for loading/saving with SIO patch --- */
++
++int CASSETTE_AddGap(int gaptime)
++{
++	cassette_gapdelay += gaptime;
++	if (cassette_gapdelay < 0)
++		cassette_gapdelay = 0;
++	return cassette_gapdelay;
++}
++
++/* Indicates that a loading leader is expected by the OS */
++void CASSETTE_LeaderLoad(void)
++{
++	if (CASSETTE_record)
++	CASSETTE_ToggleRecord();
++	CASSETTE_TapeMotor(TRUE);
++	cassette_gapdelay = 9600;
++}
++
++/* indicates that a save leader is written by the OS */
++void CASSETTE_LeaderSave(void)
++{
++	if (!CASSETTE_record)
++	CASSETTE_ToggleRecord();
++	CASSETTE_TapeMotor(TRUE);
++	cassette_gapdelay = 19200;
++}
++
++int CASSETTE_ReadToMemory(UWORD dest_addr, int length)
++{
++/*	Log_print("ReadWithPatch! length: %u, dest_addr: %u, cassette_gapdelay: %i, event_time_left: %f", length, dest_addr, cassette_gapdelay, event_time_left);*/
++	CASSETTE_TapeMotor(1);
++	if (!CASSETTE_readable)
++		return 0;
++
++	/* Convert event_time_left to ms ( event_time_left * 1000 / 1789790 ) and subtract. */
++	cassette_gapdelay -= event_time_left / 1789; /* better accuracy not needed */
++	if (!IMG_TAPE_SkipToData(cassette_file, cassette_gapdelay)) {
++		/* Ignore the eventual error, assume it is the end of file */
++		cassette_gapdelay = 0;
++		eof_of_tape = 1;
++		UpdateFlags();
++		return FALSE;
++	}
++	cassette_gapdelay = 0;
++
++	/* Load bytes */
++	switch (IMG_TAPE_ReadToMemory(cassette_file, dest_addr, length)) {
++	case TRUE:
++		return TRUE;
++	case -1: /* Read error/EOF */
++		eof_of_tape = 1;
++		UpdateFlags();
++		/* FALLTHROUGH */
++	default: /* case FALSE */
++		return FALSE;
++	}
++}
++
++int CASSETTE_WriteFromMemory(UWORD src_addr, int length)
++{
++	int result;
++/*	Log_print("WriteWithPatch! length: %u, src_addr: %u, cassette_gapdelay: %i, event_time_left: %f", length, src_addr, cassette_gapdelay, event_time_left);*/
++	CASSETTE_TapeMotor(1);
++	if (!CASSETTE_writable)
++		return 0;
++
++	result = IMG_TAPE_WriteFromMemory(cassette_file, src_addr, length, cassette_gapdelay);
++	cassette_gapdelay = 0;
++	return result;
++}
++
++
++/*
++vim:ts=4:sw=4:
++*/
+diff --git a/src/cpu.c b/src/cpu.c
+index 5061a868..9527df0b 100644
+--- a/src/cpu.c
++++ b/src/cpu.c
+@@ -64,6 +64,10 @@
+ #include "asap_internal.h"
+ #else
+ #include "antic.h"
++#if HAVE_LIBA8CAS
++#include "cassette.h"
++#include "pia.h"
++#endif
+ #include "atari.h"
+ #include "esc.h"
+ #include "pokey.h"
+@@ -632,6 +636,13 @@ void CPU_GO(int limit)
+ 			CPUCHECKIRQ;
+ 		}
+ #endif /* NEW_CYCLE_EXACT */
++#if HAVE_LIBA8CAS
++		/* TapeWiz turbo waits for tape edges signalled by PIA interrupts. */
++		if (CASSETTE_turbo_type == CASSETTE_TURBO_TAPEWIZ && (CASSETTE_readable || CASSETTE_writable)) {
++			PIA_Scanline();
++			CPUCHECKIRQ;
++		}
++#endif /* HAVE_LIBA8CAS */
+ #ifdef MONITOR_PROFILE
+ 		int old_xpos = ANTIC_xpos;
+ 		UWORD old_PC = GET_PC();
+diff --git a/src/esc.c b/src/esc.c
+index edbd6b20..ac94ad60 100644
+--- a/src/esc.c
++++ b/src/esc.c
+@@ -82,13 +82,39 @@ static void CassetteLeaderSave(void)
+    routine when reading or writing the tape leader. */
+ static void CassetteLeaderAltirra(void)
+ {
++	/* X selects the delay: 0 = write leader, 1 = read leader. Other values
++	   are record gaps, which the SIO patch accounts for by itself. */
+ 	if (CPU_regX == 1)
+ 		CASSETTE_LeaderLoad();
+-	else
++	else if (CPU_regX == 0)
+ 		CASSETTE_LeaderSave();
+ 	/* Routine expects Y = 1 on exit. */
+ 	CPU_regY = 1;
+ }
++
++/* Returns the address of AltirraOS's "CassetteWait" routine, or 0 if it
++   cannot be found. The address differs between AltirraOS releases, so the
++   routine is located by its instruction sequence. */
++static UWORD FindAltirraCassetteWait(void)
++{
++	/* JSR abs : LDY abs,X : LDA abs,X : TAX : LDA #1 : STA TIMFLG
++	   -1 matches any byte. */
++	static const int signature[] = {
++		0x20, -1, -1, 0xbc, -1, -1, 0xbd, -1, -1, 0xaa, 0xa9, 0x01, 0x8d, 0x17, 0x03
++	};
++	int const length = sizeof(signature) / sizeof(signature[0]);
++	int addr;
++	for (addr = 0xd800; addr <= 0x10000 - length; addr++) {
++		int i;
++		for (i = 0; i < length; i++) {
++			if (signature[i] >= 0 && MEMORY_dGetByte(addr + i) != signature[i])
++				break;
++		}
++		if (i == length)
++			return (UWORD) addr;
++	}
++	return 0;
++}
+ #endif /* EMUOS_ALTIRRA */
+ 
+ void ESC_ClearAll(void)
+@@ -218,20 +244,19 @@ void ESC_PatchOS(void)
+ 			break;
+ #if EMUOS_ALTIRRA
+ 		case SYSROM_ALTIRRA_800:
+-			altirra = TRUE;
+-			addr_l = 0xef91; /* points to CassetteWait */
+-			/* Fall through. */
+ 		case SYSROM_ALTIRRA_XL:
+ 			altirra = TRUE;
+-			addr_l = 0xee4a; /* points to CassetteWait */
++			addr_l = FindAltirraCassetteWait();
+ 			break;
+ #endif /* EMUOS_ALTIRRA */
+ 		default:
+ 			return;
+ 		}
+ #if EMUOS_ALTIRRA
+-		if (altirra)
+-			ESC_AddEscRts(addr_l, ESC_COPENLOAD, CassetteLeaderAltirra);
++		if (altirra) {
++			if (addr_l != 0)
++				ESC_AddEscRts(addr_l, ESC_COPENLOAD, CassetteLeaderAltirra);
++		}
+ 		else
+ #endif /* EMUOS_ALTIRRA */
+ 		{
+diff --git a/src/img_tape.h b/src/img_tape.h
+index 6d148859..2362cd7b 100644
+--- a/src/img_tape.h
++++ b/src/img_tape.h
+@@ -1,3 +1,171 @@
++#include "config.h"
++
++#if HAVE_LIBA8CAS
++
++/*
++ * img_tape.h - support for CAS and raw tape images
++ *
++ * Copyright (C) 2011 Tomasz Krasuski
++ * Copyright (C) 2011 Atari800 development team (see DOC/CREDITS)
++ *
++ * This file is part of the Atari800 emulator project which emulates
++ * the Atari 400, 800, 800XL, 130XE, and 5200 8-bit computers.
++ *
++ * Atari800 is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ *
++ * Atari800 is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with Atari800; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
++ */
++#ifndef IMG_TAPE_H_
++#define IMG_TAPE_H_
++
++#include "config.h"
++
++#include "atari.h"
++
++typedef struct IMG_TAPE_t IMG_TAPE_t;
++
++/* Checks if a file is a valid tape image, either by looking into the file
++   named FILENAME, or by examining its first four bytes stored in HEADER. */
++int IMG_TAPE_FileSupported(char const *filename, UBYTE const start_bytes[4]);
++
++/* Opens a cassette image pointed to by FILENAME.
++   Stores a boolean in *WRITABLE, indicating if the file is writable.
++   Stores a boolean in *IS_RAW, indicating if the file is a CAS image or a raw
++   binary file.
++   For CAS files, stores in *DESCRIPTION a pointer to the file's description.
++   Returns pointer to the opened file on success or NULL otherwise. */
++IMG_TAPE_t *IMG_TAPE_Open(char const *filename, int *writable, int *is_raw, char const **description);
++
++#if HAVE_LIBA8CAS
++unsigned int IMG_TAPE_GetSamplerate(IMG_TAPE_t const *file);
++#endif
++
++/* Closes a tape image FILE. */
++void IMG_TAPE_Close(IMG_TAPE_t *file);
++
++typedef enum IMG_TAPE_format_t {
++	IMG_TAPE_FORMAT_CAS,
++#if HAVE_LIBA8CAS
++	IMG_TAPE_FORMAT_HEX,
++#endif
++	IMG_TAPE_FORMAT_RAW,
++	IMG_TAPE_FORMAT_WAV
++} IMG_TAPE_format_t;
++
++/* Creates a new writable CAS file at FILENAME, with a given description.
++   Returns pointer to the opened file on success or NULL otherwise. */
++#if HAVE_LIBA8CAS && defined(SYNCHRONIZED_SOUND)
++	/* we want to set sample rate of audio file during it's creation, can't be changed afterwards */
++	/* TODO (?) bith depth too ? */
++	IMG_TAPE_t *IMG_TAPE_Create(char const *filename, IMG_TAPE_format_t format, char const *description, unsigned int samplerate);
++#else
++	IMG_TAPE_t *IMG_TAPE_Create(char const *filename, IMG_TAPE_format_t format, char const *description);
++#endif
++
++#if HAVE_LIBA8CAS
++/* length - in CPU cycles */
++int IMG_TAPE_Read(IMG_TAPE_t *file, unsigned int *length, int *signal);
++#else
++/* Reads the next tape event from FILE.
++   Stores duration of the event (in CPU ticks) in *DURATION.
++   Stores a boolean in *IS_GAP, indicating if the event is an IRG (TRUE)
++   or a byte (FALSE).
++   If *IS_GAP == FALSE, stores the byte being read in *BYTE.
++   Returns TRUE on success or FALSE on read error or EOF. */
++int IMG_TAPE_Read(IMG_TAPE_t *file, unsigned int *duration);
++#endif
++
++#if HAVE_LIBA8CAS
++int IMG_TAPE_Write(IMG_TAPE_t *file, unsigned int length, int signal);
++#else
++/* Advances the tape file by a given DURATION (in CPU ticks) during
++   writing. */
++void IMG_TAPE_WriteAdvance(IMG_TAPE_t *file, unsigned int duration);
++
++/* Writes a BYTE to the tape file. POKEY_COUNTER is value of the POKEY counter
++   used for serial transmission.
++   Returns TRUE on success or FALSE on write error. */
++int IMG_TAPE_WriteByte(IMG_TAPE_t *file, UBYTE byte, unsigned int pokey_counter);
++#endif
++
++/* Flushes the file's buffers. Any CAS chunk being currently written is
++   immediately ended.
++   Returns TRUE on success or FALSE on write error. */
++int IMG_TAPE_Flush(IMG_TAPE_t *file);
++
++#if HAVE_LIBA8CAS
++void IMG_TAPE_SetPWMDecode(IMG_TAPE_t *file, int value);
++void IMG_TAPE_SetPWMEncode(IMG_TAPE_t *file, int value);
++void IMG_TAPE_SetPWMTolerance(IMG_TAPE_t *file, unsigned short int value);
++void IMG_TAPE_SetPWMLookaround(IMG_TAPE_t *file, short int value);
++void IMG_TAPE_SetPWMSignalToNoise(IMG_TAPE_t *file, int value);
++void IMG_TAPE_SetAmplification(IMG_TAPE_t *file, float value);
++void IMG_TAPE_SetHighpass(IMG_TAPE_t *file, unsigned int value);
++void IMG_TAPE_SetPWMBitOrder(IMG_TAPE_t *file, int value);
++void IMG_TAPE_SetPWMFirstEdge(IMG_TAPE_t *file, int value);
++#ifdef SYNCHRONIZED_SOUND
++void IMG_TAPE_SetCrosstalkVolume(IMG_TAPE_t *file, float value);
++#endif
++
++int IMG_TAPE_PositionInBlocks(IMG_TAPE_t *file);
++/* Tells the image that the last SECONDS of the signal already read have not
++   passed the head yet. */
++void IMG_TAPE_Unplayed(IMG_TAPE_t *file, double seconds);
++#endif
++
++/* Returns the file's current position (block/sample), counted from 0. */
++unsigned int IMG_TAPE_GetPosition(IMG_TAPE_t *file);
++/* Returns the file's size (blocks/samples). */
++unsigned int IMG_TAPE_GetSize(IMG_TAPE_t *file);
++/* Positions the file at the start of a block given in POSITION (counted from
++   0). */
++void IMG_TAPE_Seek(IMG_TAPE_t *file, unsigned int position);
++
++#if HAVE_LIBA8CAS && defined(SYNCHRONIZED_SOUND)
++void IMG_TAPE_SetAudio(IMG_TAPE_t *file, unsigned int samplerate, unsigned int bits);
++
++int IMG_TAPE_WriteWithAudio(IMG_TAPE_t *file, unsigned int num_samples, int signal, UBYTE *audio_buffer, unsigned int *audio_samples);
++int IMG_TAPE_ReadWithAudio(IMG_TAPE_t *file, double *length, int *signal, unsigned int *num_samples);
++int IMG_TAPE_ReadAudio(IMG_TAPE_t *file, UBYTE *audio_buffer, unsigned int num_samples);
++#endif
++
++#if !HAVE_LIBA8CAS
++/* Returns direct state of POKEY's serial input port during tape reading.
++   EVENT_TIME_LEFT is number of CPU ticks left till the end of the byte that's
++   currently being read. */
++int IMG_TAPE_SerinStatus(IMG_TAPE_t *file, int event_time_left);
++#endif
++
++/* --- Functions used by patched SIO --- */
++
++/* Forwards the tape past a given amount of milliseconds.
++   Returns TRUE on success or FALSE on read error or EOF. */
++int IMG_TAPE_SkipToData(IMG_TAPE_t *file, int ms);
++/* Reads a record of specified LENGTH from tape and stores it in system's
++   memory starting ad DEST_ADDR.
++   Returns TRUE on success (requested number of bytes read successfully and
++   checksum is correct), FALSE on too short record or bad checksum,
++   or -1 on read error/EOF (also implicates too short record). */
++int IMG_TAPE_ReadToMemory(IMG_TAPE_t *file, UWORD dest_addr, int length);
++/* Writes data from system memory starting at SRC_ADDR of specified LENGTH
++   to a tape record. GAP is length of the pre-record gap, in ms.
++   Returns TRUE on success or FALSE on write error. */
++int IMG_TAPE_WriteFromMemory(IMG_TAPE_t *file, UWORD src_addr, int length, int gap);
++
++#endif /* IMG_TAPE_H_ */
++
++#else /* !HAVE_LIBA8CAS */
++
+ /*
+  * img_tape.h - support for CAS and raw tape images
+  *
+@@ -97,3 +265,5 @@ int IMG_TAPE_ReadToMemory(IMG_TAPE_t *file, UWORD dest_addr, int length);
+ int IMG_TAPE_WriteFromMemory(IMG_TAPE_t *file, UWORD src_addr, int length, int gap);
+ 
+ #endif /* IMG_TAPE_H_ */
++
++#endif /* HAVE_LIBA8CAS */
+diff --git a/src/img_tape_a8cas.c b/src/img_tape_a8cas.c
+new file mode 100644
+index 00000000..234c9da6
+--- /dev/null
++++ b/src/img_tape_a8cas.c
+@@ -0,0 +1,653 @@
++/*
++ * img_tape_a8cas.c - support for tape files using liba8cas
++ *
++ * Copyright (C) 2011 Tomasz Krasuski
++ * Copyright (C) 2011 Atari800 development team (see DOC/CREDITS)
++ * Ported to Atari800 7.3.1 and modified by St3ll4rM4n, 2026.
++ *
++ * This file is part of the Atari800 emulator project which emulates
++ * the Atari 400, 800, 800XL, 130XE, and 5200 8-bit computers.
++ *
++ * Atari800 is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ *
++ * Atari800 is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with Atari800; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
++ */
++
++#include <stdlib.h>
++#include <string.h>
++#include <a8cas.h>
++
++
++#include "atari.h"
++#include "cassette.h"
++#include "config.h"
++#include "img_tape.h"
++#include "img_tape_rec.h"
++#include "log.h"
++#include "memory.h"
++#include "util.h"
++
++/* Index of each entry in this array correspond to a value in IMG_TAPE_format_t. */
++static A8CAS_format format_conv[] = {
++	A8CAS_FORMAT_CAS,
++	A8CAS_FORMAT_HEX,
++	A8CAS_FORMAT_RAW,
++	A8CAS_FORMAT_SNDFILE
++};
++
++struct IMG_TAPE_t {
++	A8CAS_FILE *file;
++	unsigned int samplerate;
++	/* Recording onto CAS and WAV images goes through a session which changes
++	   only the recorded stretch of tape, see img_tape_rec.h. */
++	char *filename;
++	enum { IMG_OTHER, IMG_CAS, IMG_WAV } kind;
++	double time;          /* tape position in seconds (CAS) */
++	double unplayed;      /* seconds read but not yet past the head (WAV) */
++	IMG_TAPE_REC_t *rec;
++	int turbo_write;
++	/* Parameters, to be set again when the image is reopened. */
++	struct {
++		unsigned int set;
++		int decode, snr;
++		unsigned short int tolerance;
++		short int lookaround;
++		float amplification, crosstalk;
++		unsigned int highpass;
++		int bit_order, first_edge;
++	} param;
++#ifdef SYNCHRONIZED_SOUND
++	unsigned int audio_samplerate;
++	unsigned int audio_bits;
++	double tone_samples;
++#endif
++};
++
++/* A tape transport does not stop dead: the tape moves on a little after the
++   motor is switched off. Without this, recording right after loading could
++   cut off the end of the record just read. */
++#define RUN_ON_SECONDS 0.03
++
++/* Remembers parameter ID with the value VALUE for reopening the image. */
++#define KEEP_PARAM(file, id, field, value) \
++	((file)->param.field = (value), (file)->param.set |= 1u << (id))
++
++static void init_common(IMG_TAPE_t *img, char const *filename, A8CAS_format format)
++{
++	img->filename = Util_strdup(filename);
++	img->kind = format == A8CAS_FORMAT_CAS ? IMG_CAS
++	          : format == A8CAS_FORMAT_SNDFILE ? IMG_WAV : IMG_OTHER;
++	img->time = 0.0;
++	img->unplayed = 0.0;
++	img->rec = NULL;
++	img->turbo_write = FALSE;
++	memset(&img->param, 0, sizeof(img->param));
++#ifdef SYNCHRONIZED_SOUND
++	img->audio_samplerate = 0;
++	img->audio_bits = 0;
++	img->tone_samples = 0.0;
++#endif
++}
++
++static void set_silence_level(A8CAS_FILE *file)
++{
++	/* For audio files, allow reading of even the faintest signal.
++	   The parameter is applicable only to audio files. */
++	static float const level = 0.0f;
++	A8CAS_set_param(file, A8CAS_PARAM_SILENCE_LEVEL, &level);
++}
++
++/* Writes the pending recording into the image and opens it again, with the
++   tape standing where the recording ended. */
++static int end_recording(IMG_TAPE_t *img)
++{
++	A8CAS_info info;
++	double position;
++	unsigned int block;
++	int ok;
++
++	if (img->rec == NULL)
++		return img->file != NULL;
++	/* Where to stand if the recording cannot be written. */
++	position = img->kind == IMG_WAV ? (double)A8CAS_tell(img->file) : img->time;
++	block = A8CAS_tell(img->file);
++	A8CAS_close(img->file);
++	ok = IMG_TAPE_REC_Commit(img->rec, &position, &block);
++	img->rec = NULL;
++
++	info.format = A8CAS_FORMAT_ANY;
++	info.mode = A8CAS_RDWR;
++	img->file = A8CAS_open(img->filename, &info);
++	if (img->file == NULL) {
++		info.format = A8CAS_FORMAT_ANY;
++		info.mode = A8CAS_READ;
++		img->file = A8CAS_open(img->filename, &info);
++	}
++	if (img->file == NULL) {
++		Log_print("Cannot reopen the tape image \"%s\"", img->filename);
++		return FALSE;
++	}
++	set_silence_level(img->file);
++
++	if (img->param.set & (1u << 0)) A8CAS_set_param(img->file, A8CAS_PARAM_PWM_DECODE, &img->param.decode);
++	if (img->param.set & (1u << 1)) A8CAS_set_param(img->file, A8CAS_PARAM_PWM_TOLERANCE, &img->param.tolerance);
++	if (img->param.set & (1u << 2)) A8CAS_set_param(img->file, A8CAS_PARAM_PWM_LOOKAROUND, &img->param.lookaround);
++	if (img->param.set & (1u << 3)) A8CAS_set_param(img->file, A8CAS_PARAM_PWM_SIGNAL_TO_NOISE, &img->param.snr);
++	if (img->param.set & (1u << 4)) A8CAS_set_param(img->file, A8CAS_PARAM_AMPLIFICATION, &img->param.amplification);
++	if (img->param.set & (1u << 5)) A8CAS_set_param(img->file, A8CAS_PARAM_HIGHPASS_CUTOFF, &img->param.highpass);
++	if (img->param.set & (1u << 6)) A8CAS_set_param(img->file, A8CAS_PARAM_PWM_BIT_ORDER, &img->param.bit_order);
++	if (img->param.set & (1u << 7)) A8CAS_set_param(img->file, A8CAS_PARAM_PWM_FIRST_EDGE, &img->param.first_edge);
++#ifdef SYNCHRONIZED_SOUND
++	if (img->audio_samplerate != 0)
++		A8CAS_set_audio(img->file, img->audio_samplerate, img->audio_bits);
++	if (img->param.set & (1u << 8)) A8CAS_set_param(img->file, A8CAS_PARAM_CROSSTALK_VOLUME, &img->param.crosstalk);
++#endif
++
++	if (img->kind == IMG_WAV)
++		A8CAS_seek(img->file, (unsigned long)position);
++	else {
++		img->time = position;
++		A8CAS_seek(img->file, block);
++	}
++	return ok;
++}
++
++/* Returns TRUE if writing to IMG goes through a recording session. Other
++   formats and turbo signals go straight to liba8cas. */
++static int uses_session(IMG_TAPE_t const *img)
++{
++	return img->rec != NULL || (img->kind != IMG_OTHER && !img->turbo_write);
++}
++
++/* Returns the recording session, starting one if needed; NULL if it cannot be
++   started, in which case nothing must be written (writing with liba8cas would
++   cut off the rest of the tape). */
++static IMG_TAPE_REC_t *recording(IMG_TAPE_t *img)
++{
++	if (img->rec == NULL && img->file != NULL && uses_session(img)) {
++		double position = img->time;
++		A8CAS_flush(img->file);
++		if (img->kind == IMG_WAV) {
++			position = (double)A8CAS_tell(img->file);
++			if (position > 0.0)
++				position += (RUN_ON_SECONDS - img->unplayed) * img->samplerate;
++			img->unplayed = 0.0;
++		}
++		else if (position > 0.0)
++			position += RUN_ON_SECONDS;
++		img->rec = IMG_TAPE_REC_Start(img->filename, position);
++	}
++	return img->rec;
++}
++
++void IMG_TAPE_Unplayed(IMG_TAPE_t *img, double seconds)
++{
++	if (seconds <= 0.0 || img->rec != NULL)
++		return;
++	if (img->kind == IMG_CAS)
++		img->time = img->time > seconds ? img->time - seconds : 0.0;
++	else
++		img->unplayed = seconds;
++}
++
++int IMG_TAPE_FileSupported(char const *filename, UBYTE const start_bytes[4])
++{
++	A8CAS_info cas_info;
++	A8CAS_FILE *file;
++
++	cas_info.format = A8CAS_FORMAT_ANY;
++	cas_info.mode = A8CAS_RDWR;
++	if ((file = A8CAS_open(filename, &cas_info)) == NULL)
++		return FALSE;
++	A8CAS_close(file);
++	return TRUE;
++}
++
++IMG_TAPE_t *IMG_TAPE_Open(char const *filename, int *writable, int *is_raw, char const **description)
++{
++	A8CAS_info cas_info;
++	IMG_TAPE_t *img;
++	A8CAS_FILE *file;
++
++	cas_info.format = A8CAS_FORMAT_ANY;
++	cas_info.mode = A8CAS_RDWR;
++	if ((file = A8CAS_open(filename, &cas_info)) == NULL) {
++		/* Try opening read-only. */
++		cas_info.mode = A8CAS_READ;
++		if ((file = A8CAS_open(filename, &cas_info)) == NULL) {
++			/* Try opening as a raw file. */
++			cas_info.mode = A8CAS_RDWR;
++			cas_info.format = A8CAS_FORMAT_RAW;
++			if ((file = A8CAS_open(filename, &cas_info)) == NULL) {
++				/* Last attempt, try opening as a raw read-only file. */
++				cas_info.mode = A8CAS_READ;
++				if ((file = A8CAS_open(filename, &cas_info)) == NULL)
++					return NULL;
++			}
++		}
++	}
++
++	{
++		/* For audio files, allow reading of even the faintest signal. */
++		static float const level = 0.0f;
++		A8CAS_set_param(file, A8CAS_PARAM_SILENCE_LEVEL, &level);
++		/* Ignore the returned value - the parameter is applicable only
++		   to audio files. */
++	}
++
++	img = Util_malloc(sizeof(IMG_TAPE_t));
++	img->file = file;
++	init_common(img, filename, cas_info.format);
++	img->samplerate = cas_info.samplerate;
++	*writable = cas_info.mode == A8CAS_RDWR;
++	*is_raw = cas_info.format == A8CAS_FORMAT_RAW;
++	*description = cas_info.description;
++
++	return img;
++}
++
++unsigned int IMG_TAPE_GetSamplerate(IMG_TAPE_t const *file)
++{
++	return file->samplerate;
++}
++
++void IMG_TAPE_Close(IMG_TAPE_t *file)
++{
++	end_recording(file);
++	if (file->file != NULL)
++		A8CAS_close(file->file);
++	free(file->filename);
++	free(file);
++}
++
++#ifdef SYNCHRONIZED_SOUND
++IMG_TAPE_t *IMG_TAPE_Create(char const *filename, IMG_TAPE_format_t format, char const *description, unsigned int samplerate)
++#else
++IMG_TAPE_t *IMG_TAPE_Create(char const *filename, IMG_TAPE_format_t format, char const *description)
++#endif
++{
++	A8CAS_info cas_info;
++	IMG_TAPE_t *img;
++	A8CAS_FILE *file;
++
++	cas_info.format = format_conv[format];
++#ifdef SYNCHRONIZED_SOUND
++	cas_info.samplerate = samplerate;
++#else
++	cas_info.samplerate = 44100;
++#endif
++	cas_info.description = description;
++	cas_info.mode = A8CAS_WRRD;
++	if ((file = A8CAS_open(filename, &cas_info)) == NULL || cas_info.mode != A8CAS_WRRD)
++		return NULL;
++
++	{
++		/* For audio files, allow reading of even the faintest signal. */
++		static float const level = 0.0f;
++		A8CAS_set_param(file, A8CAS_PARAM_SILENCE_LEVEL, &level);
++		/* Ignore the returned value - the parameter is applicable only
++		   to audio files. */
++	}
++
++	img = Util_malloc(sizeof(IMG_TAPE_t));
++	img->file = file;
++	init_common(img, filename, cas_info.format);
++	img->samplerate = cas_info.samplerate;
++
++	return img;
++}
++
++int IMG_TAPE_Read(IMG_TAPE_t *file, unsigned int *length, int *signal)
++{
++	A8CAS_signal sig;
++
++	if (!end_recording(file) || A8CAS_read(file->file, &sig) != 0)
++		return FALSE;
++	file->time += (double)sig.length / sig.rate;
++
++	*length = (Atari800_tv_mode == Atari800_TV_NTSC ? Atari800_FPS_NTSC : Atari800_FPS_PAL) * 114 * Atari800_tv_mode * sig.length / sig.rate;
++	*signal = sig.signal;
++
++	return TRUE;
++}
++
++int IMG_TAPE_Write(IMG_TAPE_t *file, unsigned int length, int signal)
++{
++	A8CAS_signal sig;
++	sig.signal = signal;
++	sig.length = length;
++	sig.rate = (Atari800_tv_mode == Atari800_TV_NTSC ? Atari800_FPS_NTSC : Atari800_FPS_PAL) * 114 * Atari800_tv_mode;
++
++	if (uses_session(file))
++		return recording(file) != NULL && IMG_TAPE_REC_Signal(file->rec, signal, (double)length / sig.rate);
++	return file->file != NULL && A8CAS_write(file->file, &sig) == 0;
++}
++
++int IMG_TAPE_Flush(IMG_TAPE_t *file)
++{
++	if (file->rec != NULL)
++		return end_recording(file);
++	if (file->file == NULL)
++		return FALSE;
++	return A8CAS_flush(file->file) == 0;
++}
++
++void IMG_TAPE_SetPWMDecode(IMG_TAPE_t *file, int value)
++{
++	KEEP_PARAM(file, 0, decode, value);
++	if (file->file == NULL)
++		return;
++	A8CAS_set_param(file->file, A8CAS_PARAM_PWM_DECODE, &value);
++}
++
++void IMG_TAPE_SetPWMEncode(IMG_TAPE_t *file, int value)
++{
++	file->turbo_write = value;
++	if (file->file == NULL)
++		return;
++	A8CAS_set_param(file->file, A8CAS_PARAM_PWM_ENCODE, &value);
++}
++
++void IMG_TAPE_SetPWMTolerance(IMG_TAPE_t *file, unsigned short int value)
++{
++	KEEP_PARAM(file, 1, tolerance, value);
++	if (file->file == NULL)
++		return;
++	A8CAS_set_param(file->file, A8CAS_PARAM_PWM_TOLERANCE, &value);
++}
++
++void IMG_TAPE_SetPWMLookaround(IMG_TAPE_t *file, short int value)
++{
++	KEEP_PARAM(file, 2, lookaround, value);
++	if (file->file == NULL)
++		return;
++	A8CAS_set_param(file->file, A8CAS_PARAM_PWM_LOOKAROUND, &value);
++}
++
++void IMG_TAPE_SetPWMSignalToNoise(IMG_TAPE_t *file, int value)
++{
++	KEEP_PARAM(file, 3, snr, value);
++	if (file->file == NULL)
++		return;
++	A8CAS_set_param(file->file, A8CAS_PARAM_PWM_SIGNAL_TO_NOISE, &value);
++
++}
++
++void IMG_TAPE_SetAmplification(IMG_TAPE_t *file, float value)
++{
++	KEEP_PARAM(file, 4, amplification, value);
++	if (file->file == NULL)
++		return;
++	A8CAS_set_param(file->file, A8CAS_PARAM_AMPLIFICATION, &value);
++}
++
++void IMG_TAPE_SetHighpass(IMG_TAPE_t *file, unsigned int value)
++{
++	KEEP_PARAM(file, 5, highpass, value);
++	if (file->file == NULL)
++		return;
++	A8CAS_set_param(file->file, A8CAS_PARAM_HIGHPASS_CUTOFF, &value);
++}
++
++void IMG_TAPE_SetPWMBitOrder(IMG_TAPE_t *file, int value)
++{
++	KEEP_PARAM(file, 6, bit_order, value);
++	if (file->file == NULL)
++		return;
++	A8CAS_set_param(file->file, A8CAS_PARAM_PWM_BIT_ORDER, &value);
++}
++
++void IMG_TAPE_SetPWMFirstEdge(IMG_TAPE_t *file, int value)
++{
++	KEEP_PARAM(file, 7, first_edge, value);
++	if (file->file == NULL)
++		return;
++	A8CAS_set_param(file->file, A8CAS_PARAM_PWM_FIRST_EDGE, &value);
++}
++
++#ifdef SYNCHRONIZED_SOUND
++void IMG_TAPE_SetCrosstalkVolume(IMG_TAPE_t *file, float value)
++{
++	KEEP_PARAM(file, 8, crosstalk, value);
++	if (file->file == NULL)
++		return;
++	A8CAS_set_param(file->file, A8CAS_PARAM_CROSSTALK_VOLUME, &value);
++}
++#endif
++
++int IMG_TAPE_PositionInBlocks(IMG_TAPE_t *file)
++{
++	if (file->file == NULL)
++		return FALSE;
++	return A8CAS_seek_unit(file->file) == A8CAS_SEEK_UNIT_BLOCKS;
++}
++
++unsigned int IMG_TAPE_GetPosition(IMG_TAPE_t *file)
++{
++	if (file->file == NULL)
++		return 0;
++	return (unsigned int)A8CAS_tell(file->file);
++}
++
++unsigned int IMG_TAPE_GetSize(IMG_TAPE_t *file)
++{
++	if (file->file == NULL)
++		return 0;
++	return (unsigned int)A8CAS_size(file->file);
++}
++
++void IMG_TAPE_Seek(IMG_TAPE_t *file, unsigned int position)
++{
++	end_recording(file);
++	file->unplayed = 0.0;
++	if (file->file == NULL)
++		return;
++	if (file->kind == IMG_CAS) {
++		double time = IMG_TAPE_REC_BlockTime(file->filename, position);
++		file->time = time < 0.0 ? 0.0 : time;
++	}
++	A8CAS_seek(file->file, (unsigned long)position);
++}
++
++#ifdef SYNCHRONIZED_SOUND
++void IMG_TAPE_SetAudio(IMG_TAPE_t *file, unsigned int samplerate, unsigned int bits)
++{
++	if (file->file == NULL)
++		return;
++	A8CAS_set_audio(file->file, samplerate, bits);
++	file->audio_samplerate = samplerate;
++	file->audio_bits = bits;
++}
++
++int IMG_TAPE_WriteWithAudio(IMG_TAPE_t *file, unsigned int num_samples, int signal, UBYTE *audio_buffer, unsigned int *audio_samples)
++{
++	/* A8CAS_write_with_audio() is not used: in liba8cas 1.5.3 it never
++	   returns when recording onto a CAS or HEX image opened from disk (the
++	   image has no sample rate then). */
++	A8CAS_signal sig;
++	unsigned int i;
++	unsigned int count;
++
++	*audio_samples = 0;
++	sig.signal = signal;
++	sig.length = num_samples;
++	/* Images opened from disk report no sample rate; the caller then counts
++	   samples at the audio output rate. */
++	sig.rate = file->samplerate != 0 ? file->samplerate : file->audio_samplerate;
++	if (num_samples == 0 || sig.rate == 0 || file->audio_samplerate == 0)
++		return TRUE;
++	if (uses_session(file)) {
++		if (recording(file) == NULL || !IMG_TAPE_REC_Signal(file->rec, signal, (double)num_samples / sig.rate))
++			return FALSE;
++	}
++	else if (file->file == NULL || A8CAS_write(file->file, &sig) != 0)
++		return FALSE;
++
++	/* The tape is not heard while it is being recorded: what one hears when
++	   saving on a real machine is the two tones from POKEY. So only silence
++	   of the right length is returned here. */
++	file->tone_samples += (double)num_samples * file->audio_samplerate / sig.rate;
++	count = (unsigned int)file->tone_samples;
++	file->tone_samples -= count;
++	for (i = 0; i < count; i++) {
++		if (file->audio_bits == 16)
++			((SWORD *)audio_buffer)[i] = 0;
++		else
++			audio_buffer[i] = 0x80;
++	}
++	*audio_samples = count;
++	return TRUE;
++}
++
++int IMG_TAPE_ReadWithAudio(IMG_TAPE_t *file, double *length, int *signal, unsigned int *num_samples)
++{
++	A8CAS_signal sig;
++
++	if (!end_recording(file) || A8CAS_read_with_audio(file->file, &sig, num_samples) != 0)
++		return FALSE;
++	file->time += (double)sig.length / sig.rate;
++
++	*length = (Atari800_tv_mode == Atari800_TV_NTSC ? Atari800_FPS_NTSC : Atari800_FPS_PAL) * 114 * Atari800_tv_mode * sig.length / sig.rate;
++	*signal = sig.signal;
++
++	return TRUE;
++}
++
++int IMG_TAPE_ReadAudio(IMG_TAPE_t *file, UBYTE *audio_buffer, unsigned int num_samples)
++{
++	if (file->file == NULL)
++		return FALSE;
++	return A8CAS_read_audio(file->file, audio_buffer, num_samples);
++}
++#endif
++
++int IMG_TAPE_SkipToData(IMG_TAPE_t *file, int ms)
++{
++	A8CAS_signal sig;
++	double delay_s = (double) ms / 1000.0; /* delay in seconds, in floating-point */
++
++	if (!end_recording(file))
++		return FALSE;
++
++	while (delay_s > 0.0) {
++		/* Skip signals. */
++		if (A8CAS_read(file->file, &sig) != 0)
++			/* Ignore the eventual error, assume it is the end of file */
++			return FALSE;
++		delay_s -= (double)sig.length / sig.rate;
++		file->time += (double)sig.length / sig.rate;
++/*		Log_print("Skipped; delay: %f", delay_s);*/
++	}
++
++	/* Skip any remaining non-byte signals */
++	{
++		A8CAS_signal buffer[256];
++		unsigned int n, i;
++		while ((n = A8CAS_read_signals(file->file, buffer, 256)) != 0)
++			for (i = 0; i < n; i++)
++				file->time += (double)buffer[i].length / buffer[i].rate;
++	}
++	return A8CAS_error(file->file) == A8CAS_ERR_NONE; /* 0 when error/EOF, 1 otherwise */
++}
++
++int IMG_TAPE_ReadToMemory(IMG_TAPE_t *file, UWORD dest_addr, int length)
++{
++	UBYTE buffer[256]; /* Atari records aren't typically longer than 132 bytes anyway. */
++	unsigned int checksum = 0;
++	length ++; /* Increase length so that checksum will be also read. */
++	if (!end_recording(file))
++		return -1;
++
++	for (;;) {
++		int i;
++		unsigned int baudrate;
++		unsigned int fill = A8CAS_read_bytes(file->file, buffer, (length > 256 ? 256: length), &baudrate);
++
++		if (fill == 0) /* Record ended too early, or read error. */
++			break;
++/*		for (i = 0; i < fill; i ++)
++			fprintf(stderr, " %02x", buffer[i]);*/
++		if (baudrate != 0)
++			file->time += fill * 10.0 / baudrate;
++		length -= fill;
++		if (length == 0)
++			/* End of a record - so don't treat the last byte (checksum) as data.
++			   After this, the read checksum is found at buffer[fill]. */
++			fill --;
++		MEMORY_CopyToMem(buffer, dest_addr, fill); /* Checkum is not copied. */
++		/* Update checksum. */
++		for (i = 0; i < fill; i ++)
++			checksum += buffer[i];
++		if (length == 0) { /* Wanted number of bytes has been read */
++			while (checksum > 0xff)
++				checksum = (checksum & 0xff) + (checksum >> 8);
++/*			fprintf(stderr, " fill: %u, dest_addr: %u, check: %02x, good? %i\n", fill, dest_addr, checksum, checksum == buffer[fill]);*/
++			return checksum == buffer[fill];
++		}
++		dest_addr += fill;
++	}
++
++	/* Deal with an error. */
++	return (A8CAS_error(file->file) == A8CAS_ERR_NONE) - 1; /* -1 when error/EOF, 0 otherwise */
++}
++
++static int write_bytes(IMG_TAPE_t *file, UBYTE const *bytes, unsigned int size)
++{
++	if (uses_session(file))
++		return recording(file) != NULL && IMG_TAPE_REC_Bytes(file->rec, bytes, size, 600);
++	return file->file != NULL && A8CAS_write_bytes(file->file, bytes, size, 600) == 0;
++}
++
++int IMG_TAPE_WriteFromMemory(IMG_TAPE_t *file, UWORD src_addr, int length, int gap)
++{
++	/* Write leader. */
++	if (gap > 0) {
++		A8CAS_signal sig;
++		sig.signal = 1;
++		sig.length = gap;
++		sig.rate = 1000;
++		if (uses_session(file)) {
++			if (recording(file) == NULL || !IMG_TAPE_REC_Signal(file->rec, 1, gap / 1000.0))
++				return FALSE;
++		}
++		else if (file->file == NULL || A8CAS_write(file->file, &sig) != 0)
++			return FALSE;
++	}
++
++	/* Write block bytes. */
++	{
++		UBYTE buffer[256];
++		unsigned int checksum = 0;
++
++		for (;;) {
++			int i;
++			unsigned int to_write = (length > 255 ? 255 : length);
++
++			length -= to_write;
++			MEMORY_CopyFromMem(src_addr, buffer, to_write);
++			/* Update checksum. */
++			for (i = 0; i < to_write; i ++)
++				checksum += buffer[i];
++			if (length == 0) {
++				/* End of a record - also write checksum. */
++				while (checksum > 0xff)
++					checksum = (checksum & 0xff) + (checksum >> 8);
++				buffer[to_write ++] = checksum;
++				return write_bytes(file, buffer, to_write);
++			}
++			else if (!write_bytes(file, buffer, to_write))
++				return FALSE;
++			src_addr += to_write;
++		}
++	}
++}
+diff --git a/src/img_tape_rec.c b/src/img_tape_rec.c
+new file mode 100644
+index 00000000..b4a05cac
+--- /dev/null
++++ b/src/img_tape_rec.c
+@@ -0,0 +1,648 @@
++/*
++ * img_tape_rec.c - recording onto an existing tape image like a tape recorder
++ *
++ * Copyright (C) 2026 St3ll4rM4n
++ *
++ * This file is part of the Atari800 emulator project which emulates
++ * the Atari 400, 800, 800XL, 130XE, and 5200 8-bit computers.
++ *
++ * Atari800 is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ */
++#include "config.h"
++#if HAVE_LIBA8CAS
++
++#include <math.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <a8cas.h>
++
++#include "img_tape_rec.h"
++#include "log.h"
++#include "util.h"
++
++#ifndef M_PI
++#define M_PI 3.14159265358979323846
++#endif
++
++#define MARK_FREQ 5327.0
++#define SPACE_FREQ 3995.0
++#define RECORD_LEVEL 0.8          /* of full scale, in WAV images */
++#define ENCODE_RATE 44100         /* time base of the temporary CAS image */
++#define DEFAULT_BAUD 600
++
++typedef struct {
++	unsigned int rate, channels, bits, block_align;
++	int is_float;
++	long data_offset;
++	unsigned long data_size;
++} wav_info;
++
++typedef struct {
++	char type[4];
++	unsigned int length, aux;
++	UBYTE const *data;
++	/* Filled for blocks that occupy tape: */
++	int is_block;
++	double start, data_start, end; /* seconds */
++	unsigned int baud;             /* in effect for this chunk */
++	UBYTE const *pwms;             /* "pwms" chunk in effect, or NULL */
++} chunk;
++
++typedef struct {
++	UBYTE *bytes;
++	size_t size;
++	chunk *chunks;
++	unsigned int count;
++} cas_image;
++
++struct IMG_TAPE_REC_t {
++	char *filename;
++	int is_wav;
++	double position;     /* where the recording starts */
++	double duration;     /* seconds recorded so far */
++	/* CAS: the recording is encoded by liba8cas into a new image. */
++	char *temp_name;
++	A8CAS_FILE *temp;
++	double encode_frac;
++	/* WAV: the recording is kept as 16-bit samples at the file's rate. */
++	wav_info wav;
++	FILE *samples;
++	unsigned long num_samples;
++	double phase;
++};
++
++static unsigned int get16(UBYTE const *p) { return p[0] | (p[1] << 8); }
++static unsigned long get32(UBYTE const *p) { return get16(p) | ((unsigned long)get16(p + 2) << 16); }
++
++static void put16(FILE *f, unsigned int v)
++{
++	putc(v & 0xff, f);
++	putc((v >> 8) & 0xff, f);
++}
++
++static void put32(FILE *f, unsigned long v)
++{
++	put16(f, (unsigned int)(v & 0xffff));
++	put16(f, (unsigned int)((v >> 16) & 0xffff));
++}
++
++static char *path_with_suffix(char const *path, char const *suffix)
++{
++	char *result = (char *)Util_malloc(strlen(path) + strlen(suffix) + 1);
++	strcpy(result, path);
++	strcat(result, suffix);
++	return result;
++}
++
++/* Replaces PATH with TEMP. If that fails after PATH is gone, TEMP is left in
++   place, so that the tape is not lost. */
++static int replace_file(char const *temp, char const *path)
++{
++	if (rename(temp, path) == 0)
++		return TRUE;
++	/* Some systems do not rename over an existing file. */
++	remove(path);
++	return rename(temp, path) == 0;
++}
++
++/* ---- CAS ---------------------------------------------------------------- */
++
++static void cas_free(cas_image *cas)
++{
++	free(cas->bytes);
++	free(cas->chunks);
++}
++
++static int chunk_is(chunk const *c, char const *type)
++{
++	return memcmp(c->type, type, 4) == 0;
++}
++
++/* Time taken by the chunk's contents, without the leading gap. */
++static double chunk_duration(chunk const *c)
++{
++	double rate = 0.0;
++	double sum = 0.0;
++	unsigned int i;
++
++	if (chunk_is(c, "data"))
++		return c->length * 10.0 / c->baud;
++	if (chunk_is(c, "fsk ")) {
++		for (i = 0; i + 1 < c->length; i += 2)
++			sum += get16(c->data + i);
++		return sum / 10000.0;
++	}
++	if (c->pwms != NULL) {
++		unsigned int size = get16(c->pwms + 4);
++		for (i = 0; i < size && i < 3; i++)
++			rate += (double)c->pwms[8 + i] * (1UL << (8 * i));
++	}
++	if (rate <= 0.0)
++		return 0.0;
++	if (chunk_is(c, "pwmc"))
++		for (i = 0; i + 2 < c->length; i += 3)
++			sum += (double)c->data[i] * get16(c->data + i + 1);
++	else if (chunk_is(c, "pwml"))
++		for (i = 0; i + 1 < c->length; i += 2)
++			sum += get16(c->data + i);
++	else if (chunk_is(c, "pwmd")) {
++		unsigned int len0 = c->aux & 0xff, len1 = c->aux >> 8;
++		for (i = 0; i < c->length; i++) {
++			int bit;
++			for (bit = 0; bit < 8; bit++)
++				sum += (c->data[i] >> bit) & 1 ? len1 : len0;
++		}
++	}
++	return sum / rate;
++}
++
++static int cas_load(char const *filename, cas_image *cas)
++{
++	FILE *f = fopen(filename, "rb");
++	long size;
++	size_t at;
++	unsigned int alloc = 64;
++	unsigned int baud = DEFAULT_BAUD;
++	UBYTE const *pwms = NULL;
++	double time = 0.0;
++
++	memset(cas, 0, sizeof(*cas));
++	if (f == NULL)
++		return FALSE;
++	if (fseek(f, 0, SEEK_END) != 0 || (size = ftell(f)) < 8 || fseek(f, 0, SEEK_SET) != 0) {
++		fclose(f);
++		return FALSE;
++	}
++	cas->size = (size_t)size;
++	cas->bytes = (UBYTE *)Util_malloc(cas->size);
++	if (fread(cas->bytes, 1, cas->size, f) != cas->size || memcmp(cas->bytes, "FUJI", 4) != 0) {
++		fclose(f);
++		cas_free(cas);
++		return FALSE;
++	}
++	fclose(f);
++
++	cas->chunks = (chunk *)Util_malloc(alloc * sizeof(chunk));
++	for (at = 0; at + 8 <= cas->size; ) {
++		chunk *c;
++		if (cas->count == alloc) {
++			chunk *more;
++			alloc *= 2;
++			more = (chunk *)realloc(cas->chunks, alloc * sizeof(chunk));
++			if (more == NULL) {
++				cas_free(cas);
++				return FALSE;
++			}
++			cas->chunks = more;
++		}
++		c = &cas->chunks[cas->count++];
++		memcpy(c->type, cas->bytes + at, 4);
++		c->length = get16(cas->bytes + at + 4);
++		c->aux = get16(cas->bytes + at + 6);
++		c->data = cas->bytes + at + 8;
++		if (at + 8 + c->length > cas->size) {
++			/* Truncated file: do not risk rewriting it. */
++			cas_free(cas);
++			return FALSE;
++		}
++		if (chunk_is(c, "baud") && c->aux != 0)
++			baud = c->aux;
++		if (chunk_is(c, "pwms"))
++			pwms = cas->bytes + at;
++		c->baud = baud;
++		c->pwms = pwms;
++		c->is_block = chunk_is(c, "data") || chunk_is(c, "fsk ") || chunk_is(c, "pwmc")
++		              || chunk_is(c, "pwmd") || chunk_is(c, "pwml");
++		c->start = time;
++		c->data_start = time;
++		if (c->is_block) {
++			if (!chunk_is(c, "pwmd"))
++				c->data_start += c->aux / 1000.0;
++			time = c->data_start + chunk_duration(c);
++		}
++		c->end = time;
++		at += 8 + c->length;
++	}
++	return TRUE;
++}
++
++double IMG_TAPE_REC_BlockTime(char const *filename, unsigned int block)
++{
++	cas_image cas;
++	unsigned int i, n = 0;
++	double result = 0.0;
++
++	if (!cas_load(filename, &cas))
++		return -1.0;
++	for (i = 0; i < cas.count; i++) {
++		if (!cas.chunks[i].is_block)
++			continue;
++		if (n++ == block)
++			break;
++		result = cas.chunks[i].end;
++	}
++	cas_free(&cas);
++	return result;
++}
++
++typedef struct {
++	FILE *f;
++	double time;            /* tape time written so far */
++	unsigned int baud;      /* last written */
++	UBYTE const *pwms;      /* last written */
++	unsigned int blocks;
++} cas_writer;
++
++static void cas_write_chunk(cas_writer *out, char const *type, unsigned int length, unsigned int aux, UBYTE const *data)
++{
++	fwrite(type, 1, 4, out->f);
++	put16(out->f, length);
++	put16(out->f, aux);
++	if (length > 0)
++		fwrite(data, 1, length, out->f);
++}
++
++/* Writes chunk C with leading gap GAP seconds, skipping its first SKIP bytes
++   and keeping LENGTH bytes of the rest. */
++static void cas_write_block(cas_writer *out, chunk const *c, double gap, unsigned int skip, unsigned int length)
++{
++	unsigned int aux = c->aux;
++
++	if (c->pwms != NULL && c->pwms != out->pwms) {
++		fwrite(c->pwms, 1, 8 + get16(c->pwms + 4), out->f);
++		out->pwms = c->pwms;
++	}
++	if (chunk_is(c, "data") && c->baud != out->baud) {
++		cas_write_chunk(out, "baud", 0, c->baud, NULL);
++		out->baud = c->baud;
++	}
++	if (!chunk_is(c, "pwmd")) {
++		double ms = floor(gap * 1000.0 + 0.5);
++		if (ms < 0.0)
++			ms = 0.0;
++		if (ms > 65535.0)
++			ms = 65535.0;
++		aux = (unsigned int)ms;
++		out->time += ms / 1000.0;
++	}
++	cas_write_chunk(out, c->type, length, aux, c->data + skip);
++	if (chunk_is(c, "data"))
++		out->time += length * 10.0 / c->baud;
++	else
++		out->time += chunk_duration(c);
++	out->blocks++;
++}
++
++static int cas_commit(IMG_TAPE_REC_t *rec, double *position, unsigned int *block)
++{
++	cas_image old_image, new_image;
++	cas_writer out;
++	char *merged;
++	double const t0 = rec->position;
++	double const t1 = rec->position + rec->duration;
++	double lead;
++	unsigned int i;
++	int ok;
++
++	if (A8CAS_close(rec->temp) != 0) {
++		rec->temp = NULL;
++		return FALSE;
++	}
++	rec->temp = NULL;
++	if (!cas_load(rec->filename, &old_image))
++		return FALSE;
++	if (!cas_load(rec->temp_name, &new_image)) {
++		cas_free(&old_image);
++		return FALSE;
++	}
++	merged = path_with_suffix(rec->filename, ".newtape");
++	memset(&out, 0, sizeof(out));
++	out.f = fopen(merged, "wb");
++	if (out.f == NULL) {
++		cas_free(&old_image);
++		cas_free(&new_image);
++		free(merged);
++		return FALSE;
++	}
++
++	/* The description. */
++	cas_write_chunk(&out, "FUJI", old_image.chunks[0].length, old_image.chunks[0].aux, old_image.chunks[0].data);
++
++	/* What the head had already passed. */
++	for (i = 1; i < old_image.count; i++) {
++		chunk const *c = &old_image.chunks[i];
++		if (!c->is_block)
++			continue;
++		if (c->end <= t0 + 0.0005)
++			cas_write_block(&out, c, c->data_start - out.time, 0, c->length);
++		else {
++			if (chunk_is(c, "data") && c->data_start < t0) {
++				unsigned int keep = (unsigned int)((t0 - c->data_start) * c->baud / 10.0);
++				if (keep > c->length)
++					keep = c->length;
++				if (keep > 0)
++					cas_write_block(&out, c, c->data_start - out.time, 0, keep);
++			}
++			break;
++		}
++	}
++
++	/* The new recording. */
++	lead = t0 > out.time ? t0 - out.time : 0.0;
++	for (i = 1; i < new_image.count; i++) {
++		chunk const *c = &new_image.chunks[i];
++		if (!c->is_block)
++			continue;
++		cas_write_block(&out, c, c->aux / 1000.0 + lead, 0, c->length);
++		lead = 0.0;
++	}
++	*position = t1 > out.time ? t1 : out.time;
++	*block = out.blocks;
++
++	/* What lies beyond the recorded stretch. */
++	for (i = 1; i < old_image.count; i++) {
++		chunk const *c = &old_image.chunks[i];
++		if (!c->is_block || c->end <= *position)
++			continue;
++		if (c->data_start >= *position)
++			cas_write_block(&out, c, c->data_start - out.time, 0, c->length);
++		else if (chunk_is(c, "data")) {
++			/* Partly recorded over: the end of the record is still there. */
++			unsigned int skip = (unsigned int)ceil((*position - c->data_start) * c->baud / 10.0);
++			if (skip < c->length)
++				cas_write_block(&out, c, c->data_start + skip * 10.0 / c->baud - out.time, skip, c->length - skip);
++		}
++	}
++
++	ok = !ferror(out.f);
++	if (fclose(out.f) != 0)
++		ok = FALSE;
++	cas_free(&old_image);
++	cas_free(&new_image);
++	if (!ok)
++		remove(merged);
++	else if (!(ok = replace_file(merged, rec->filename))) {
++		FILE *original = fopen(rec->filename, "rb");
++		if (original != NULL) {
++			fclose(original);
++			remove(merged);
++		}
++		else
++			Log_print("The tape was saved as \"%s\"", merged);
++	}
++	free(merged);
++	return ok;
++}
++
++/* ---- WAV ---------------------------------------------------------------- */
++
++static int wav_parse(char const *filename, wav_info *wav)
++{
++	FILE *f = fopen(filename, "rb");
++	UBYTE header[12];
++	int have_fmt = FALSE;
++
++	if (f == NULL)
++		return FALSE;
++	if (fread(header, 1, 12, f) != 12 || memcmp(header, "RIFF", 4) != 0 || memcmp(header + 8, "WAVE", 4) != 0) {
++		fclose(f);
++		return FALSE;
++	}
++	for (;;) {
++		unsigned long length;
++		long next;
++		if (fread(header, 1, 8, f) != 8)
++			break;
++		length = get32(header + 4);
++		next = ftell(f) + (long)length + (long)(length & 1);
++		if (memcmp(header, "fmt ", 4) == 0) {
++			UBYTE fmt[40];
++			unsigned int tag;
++			size_t want = length < sizeof(fmt) ? (size_t)length : sizeof(fmt);
++			if (want < 16 || fread(fmt, 1, want, f) != want)
++				break;
++			tag = get16(fmt);
++			if (tag == 0xfffe && want >= 26)
++				tag = get16(fmt + 24);
++			wav->channels = get16(fmt + 2);
++			wav->rate = (unsigned int)get32(fmt + 4);
++			wav->block_align = get16(fmt + 12);
++			wav->bits = get16(fmt + 14);
++			wav->is_float = tag == 3;
++			have_fmt = (tag == 1 && (wav->bits == 8 || wav->bits == 16 || wav->bits == 24 || wav->bits == 32))
++			           || (tag == 3 && (wav->bits == 32 || wav->bits == 64));
++		}
++		else if (memcmp(header, "data", 4) == 0) {
++			long end;
++			wav->data_offset = ftell(f);
++			wav->data_size = length;
++			if (fseek(f, 0, SEEK_END) != 0)
++				break;
++			end = ftell(f);
++			if (end - wav->data_offset < (long)wav->data_size)
++				wav->data_size = end - wav->data_offset;
++			fclose(f);
++			return have_fmt && wav->channels > 0 && wav->rate > 0
++			       && wav->block_align == wav->channels * wav->bits / 8;
++		}
++		if (fseek(f, next, SEEK_SET) != 0)
++			break;
++	}
++	fclose(f);
++	return FALSE;
++}
++
++/* Stores one sample VALUE (-1..1) in the file's format. */
++static void wav_put_sample(FILE *f, wav_info const *wav, double value)
++{
++	if (wav->is_float) {
++		union { float s; double d; UBYTE b[8]; } u;
++		static int const one = 1;
++		unsigned int size = wav->bits / 8, i;
++		if (size == 4)
++			u.s = (float)value;
++		else
++			u.d = value;
++		for (i = 0; i < size; i++)
++			putc(u.b[*(char const *)&one ? i : size - 1 - i], f);
++	}
++	else if (wav->bits == 8)
++		putc((int)((value + 1.0) * 127.5), f);
++	else {
++		double full = (double)((1UL << (wav->bits - 1)) - 1);
++		unsigned long v = (unsigned long)(long)(value * full);
++		unsigned int i;
++		for (i = 0; i < wav->bits / 8; i++)
++			putc((int)((v >> (8 * i)) & 0xff), f);
++	}
++}
++
++static int wav_commit(IMG_TAPE_REC_t *rec, double *position, unsigned int *block)
++{
++	wav_info const *wav = &rec->wav;
++	unsigned long const total = wav->data_size / wav->block_align;
++	unsigned long start = (unsigned long)rec->position;
++	unsigned long i, end;
++	FILE *f;
++	int ok;
++
++	if (start > total)
++		start = total;
++	end = start + rec->num_samples;
++	*position = end;
++	*block = 0;
++	if (rec->num_samples == 0)
++		return TRUE;
++	f = fopen(rec->filename, "rb+");
++	if (f == NULL)
++		return FALSE;
++	if (fseek(f, wav->data_offset + (long)(start * wav->block_align), SEEK_SET) != 0 || fseek(rec->samples, 0, SEEK_SET) != 0) {
++		fclose(f);
++		return FALSE;
++	}
++	/* Like the head, overwrite only what passes it. A recording running past
++	   the end makes the file longer (any chunks after the data are lost). */
++	for (i = 0; i < rec->num_samples; i++) {
++		int lo = getc(rec->samples), hi = getc(rec->samples);
++		double value = (SWORD)(lo | (hi << 8)) / 32768.0;
++		unsigned int channel;
++		for (channel = 0; channel < wav->channels; channel++)
++			wav_put_sample(f, wav, value);
++	}
++	ok = !ferror(f);
++	if (end > total) {
++		unsigned long data_size = end * wav->block_align;
++		if (data_size & 1) {
++			putc(0, f);
++		}
++		if (fseek(f, wav->data_offset - 4, SEEK_SET) == 0) {
++			put32(f, data_size);
++			if (fseek(f, 4, SEEK_SET) == 0)
++				put32(f, wav->data_offset - 8 + data_size + (data_size & 1));
++		}
++		ok = ok && !ferror(f);
++	}
++	if (fclose(f) != 0)
++		ok = FALSE;
++	return ok;
++}
++
++/* ---- Session ------------------------------------------------------------ */
++
++static void rec_free(IMG_TAPE_REC_t *rec)
++{
++	if (rec->temp != NULL)
++		A8CAS_close(rec->temp);
++	if (rec->temp_name != NULL) {
++		remove(rec->temp_name);
++		free(rec->temp_name);
++	}
++	if (rec->samples != NULL)
++		fclose(rec->samples);
++	free(rec->filename);
++	free(rec);
++}
++
++IMG_TAPE_REC_t *IMG_TAPE_REC_Start(char const *filename, double position)
++{
++	IMG_TAPE_REC_t *rec = (IMG_TAPE_REC_t *)Util_malloc(sizeof(IMG_TAPE_REC_t));
++	cas_image cas;
++
++	memset(rec, 0, sizeof(*rec));
++	rec->filename = Util_strdup(filename);
++	rec->position = position < 0.0 ? 0.0 : position;
++
++	if (cas_load(filename, &cas)) {
++		A8CAS_info info;
++		cas_free(&cas);
++		rec->temp_name = path_with_suffix(filename, ".rectape");
++		memset(&info, 0, sizeof(info));
++		info.format = A8CAS_FORMAT_CAS;
++		info.mode = A8CAS_WRRD;
++		info.samplerate = ENCODE_RATE;
++		info.description = "";
++		rec->temp = A8CAS_open(rec->temp_name, &info);
++		if (rec->temp == NULL) {
++			rec_free(rec);
++			return NULL;
++		}
++	}
++	else if (wav_parse(filename, &rec->wav)) {
++		rec->is_wav = TRUE;
++		rec->samples = tmpfile();
++		if (rec->samples == NULL) {
++			rec_free(rec);
++			return NULL;
++		}
++	}
++	else {
++		rec_free(rec);
++		return NULL;
++	}
++	return rec;
++}
++
++int IMG_TAPE_REC_Signal(IMG_TAPE_REC_t *rec, int signal, double seconds)
++{
++	if (seconds <= 0.0)
++		return TRUE;
++	rec->duration += seconds;
++	if (rec->is_wav) {
++		double const step = 2.0 * M_PI * (signal ? MARK_FREQ : SPACE_FREQ) / rec->wav.rate;
++		unsigned long const target = (unsigned long)(rec->duration * rec->wav.rate + 0.5);
++		for (; rec->num_samples < target; rec->num_samples++) {
++			put16(rec->samples, (unsigned int)(int)(sin(rec->phase) * RECORD_LEVEL * 32767.0) & 0xffff);
++			rec->phase += step;
++			if (rec->phase > 2.0 * M_PI)
++				rec->phase -= 2.0 * M_PI;
++		}
++		return !ferror(rec->samples);
++	}
++	else {
++		A8CAS_signal sig;
++		double length = seconds * ENCODE_RATE + rec->encode_frac;
++		sig.signal = signal;
++		sig.length = (unsigned int)length;
++		sig.rate = ENCODE_RATE;
++		rec->encode_frac = length - sig.length;
++		if (sig.length == 0)
++			return TRUE;
++		return A8CAS_write(rec->temp, &sig) == 0;
++	}
++}
++
++int IMG_TAPE_REC_Bytes(IMG_TAPE_REC_t *rec, UBYTE const *bytes, unsigned int size, unsigned int baud)
++{
++	unsigned int i;
++
++	if (size == 0)
++		return TRUE;
++	if (!rec->is_wav) {
++		rec->duration += size * 10.0 / baud;
++		return A8CAS_write_bytes(rec->temp, bytes, size, baud) == 0;
++	}
++	for (i = 0; i < size; i++) {
++		/* Start bit, eight data bits, stop bit. */
++		unsigned int frame = 0x200 | (bytes[i] << 1);
++		int bit;
++		for (bit = 0; bit < 10; bit++)
++			if (!IMG_TAPE_REC_Signal(rec, (frame >> bit) & 1, 1.0 / baud))
++				return FALSE;
++	}
++	return TRUE;
++}
++
++int IMG_TAPE_REC_Commit(IMG_TAPE_REC_t *rec, double *position, unsigned int *block)
++{
++	int ok = rec->is_wav ? wav_commit(rec, position, block) : cas_commit(rec, position, block);
++	if (!ok)
++		Log_print("Cannot write the recording into \"%s\"", rec->filename);
++	rec_free(rec);
++	return ok;
++}
++
++#endif /* HAVE_LIBA8CAS */
+diff --git a/src/img_tape_rec.h b/src/img_tape_rec.h
+new file mode 100644
+index 00000000..b20dc51b
+--- /dev/null
++++ b/src/img_tape_rec.h
+@@ -0,0 +1,45 @@
++/*
++ * img_tape_rec.h - recording onto an existing tape image like a tape recorder
++ *
++ * Copyright (C) 2026 St3ll4rM4n
++ *
++ * This file is part of the Atari800 emulator project which emulates
++ * the Atari 400, 800, 800XL, 130XE, and 5200 8-bit computers.
++ *
++ * Atari800 is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ */
++#ifndef IMG_TAPE_REC_H_
++#define IMG_TAPE_REC_H_
++
++#include "atari.h"
++
++/* A recording session on a CAS or WAV image. The image is not touched until
++   IMG_TAPE_REC_Commit(), which replaces only the stretch of tape that went
++   under the head; everything before and after it is kept. */
++typedef struct IMG_TAPE_REC_t IMG_TAPE_REC_t;
++
++/* Starts recording on the image FILENAME. For CAS images POSITION is the tape
++   position in seconds, for WAV images it is in samples of the file. Returns
++   NULL if the image is of another kind or cannot be handled. */
++IMG_TAPE_REC_t *IMG_TAPE_REC_Start(char const *filename, double position);
++
++/* Records the level SIGNAL (1 = mark) lasting SECONDS. */
++int IMG_TAPE_REC_Signal(IMG_TAPE_REC_t *rec, int signal, double seconds);
++
++/* Records SIZE bytes in standard serial format at BAUD. */
++int IMG_TAPE_REC_Bytes(IMG_TAPE_REC_t *rec, UBYTE const *bytes, unsigned int size, unsigned int baud);
++
++/* Writes the recording into the image and frees REC. Stores the new tape
++   position (same unit as in IMG_TAPE_REC_Start) in *POSITION and the number of
++   the block at that position in *BLOCK (CAS only). Returns FALSE on error, in
++   which case the image is unchanged. */
++int IMG_TAPE_REC_Commit(IMG_TAPE_REC_t *rec, double *position, unsigned int *block);
++
++/* Returns the time in seconds at which block BLOCK (counted from 0) of a CAS
++   image starts, or -1 if FILENAME is not a CAS image. */
++double IMG_TAPE_REC_BlockTime(char const *filename, unsigned int block);
++
++#endif /* IMG_TAPE_REC_H_ */
+diff --git a/src/mzpokeysnd.c b/src/mzpokeysnd.c
+index 63bc377b..42407104 100644
+--- a/src/mzpokeysnd.c
++++ b/src/mzpokeysnd.c
+@@ -260,6 +260,13 @@ typedef struct stPokeyState
+ 
+     int speaker;
+ 
++#if HAVE_LIBA8CAS
++    /* Channels 3 and 4 are held while the serial input waits for a start bit. */
++    int serial_hold;
++    /* Serial data output, keys the two-tone mode. */
++    int two_tone_level;
++#endif
++
+ } PokeyState;
+ 
+ PokeyState pokey_states[NPOKEYS];
+@@ -418,6 +425,10 @@ static void ResetPokeyState(PokeyState* ps)
+ 
+     /* GTIA speaker */
+     ps->speaker = 0;
++#if HAVE_LIBA8CAS
++    ps->serial_hold = 0;
++    ps->two_tone_level = 1;
++#endif
+ }
+ 
+ 
+@@ -931,6 +942,13 @@ static void event3_p917_p5(PokeyState* ps, int p5v, int p4v, int p917v)
+     ps->c1t3 = ps->c1t2;
+ }
+ 
++#if HAVE_LIBA8CAS
++/* Output of channels 3 and 4, silent while their timers are held. */
++#define SERIAL_OUTVOL(ps) ((ps)->serial_hold ? 0 : (ps)->outvol_2 + (ps)->outvol_3)
++#else
++#define SERIAL_OUTVOL(ps) (ps)->outvol_2 + (ps)->outvol_3
++#endif
++
+ static void advance_ticks(PokeyState* ps, int ticks)
+ {
+     int ta,tbe, tbe0, tbe1, tbe2, tbe3;
+@@ -949,9 +967,9 @@ static void advance_ticks(PokeyState* ps, int ticks)
+     {
+         ps->forcero = 0;
+ #ifdef NONLINEAR_MIXING
+-        outvol_new = pokeymix[ps->outvol_0 + ps->outvol_1 + ps->outvol_2 + ps->outvol_3 + ps->speaker];
++        outvol_new = pokeymix[ps->outvol_0 + ps->outvol_1 + SERIAL_OUTVOL(ps) + ps->speaker];
+ #else
+-        outvol_new = ps->outvol_0 + ps->outvol_1 + ps->outvol_2 + ps->outvol_3;
++        outvol_new = ps->outvol_0 + ps->outvol_1 + SERIAL_OUTVOL(ps);
+         outvol_new += ps->speaker;
+ #endif /* NONLINEAR_MIXING */
+         if(outvol_new != ps->outvol_all)
+@@ -963,6 +981,12 @@ static void advance_ticks(PokeyState* ps, int ticks)
+ 
+     while(ticks>0)
+     {
++#if HAVE_LIBA8CAS
++        if(ps->serial_hold)
++            /* Far enough in the future never to be reached. */
++            ps->c2divpos = ps->c3divpos = 0x40000000;
++#endif
++
+         tbe0 = ps->c0divpos;
+         tbe1 = ps->c1divpos;
+         tbe2 = ps->c2divpos;
+@@ -1033,6 +1057,12 @@ static void advance_ticks(PokeyState* ps, int ticks)
+                 ps->event_0(ps,p5v,p4v,p917v);
+                 ps->c0divpos = ps->c0divstart;
+                 need0 = 1;
++#if HAVE_LIBA8CAS
++                /* Two-tone mode, data line high: timer 1 also restarts timer 2,
++                   which therefore never fires, leaving only the mark tone. */
++                if((ps->skctl & 0x08) && ps->two_tone_level)
++                    ps->c1divpos = ps->c1divstart;
++#endif
+             }
+ #ifdef NONLINEAR_MIXING
+             if(ta == tbe1)
+@@ -1046,9 +1076,15 @@ static void advance_ticks(PokeyState* ps, int ticks)
+                     ps->c0divpos = ps->c0divstart_p;
+                 need1 = 1;
+                 /*two-tone filter*/
++#if HAVE_LIBA8CAS
++                /* In two-tone mode timer 2 restarts timer 1. With the data
++                   line low this gives the space tone. */
++                if(ps->skctl & 0x08) {
++#else
+                 /*use if send break is on and two-tone mode is on*/
+                 /*reset channel 1 if channel 2 changed*/
+                 if((ps->skctl & 0x88) == 0x88) {
++#endif
+                     ps->c0divpos = ps->c0divstart;
+                     /* it doesn't change the output state */
+                     /*need0 = 1;*/
+@@ -1115,9 +1151,9 @@ static void advance_ticks(PokeyState* ps, int ticks)
+             }
+ 
+ #ifdef NONLINEAR_MIXING
+-            outvol_new = pokeymix[ps->outvol_0 + ps->outvol_1 + ps->outvol_2 + ps->outvol_3 + ps->speaker];
++            outvol_new = pokeymix[ps->outvol_0 + ps->outvol_1 + SERIAL_OUTVOL(ps) + ps->speaker];
+ #else
+-            outvol_new = ps->outvol_0 + ps->outvol_1 + ps->outvol_2 + ps->outvol_3;
++            outvol_new = ps->outvol_0 + ps->outvol_1 + SERIAL_OUTVOL(ps);
+             outvol_new += ps->speaker;
+ #endif /* NONLINEAR_MIXING */
+             if(outvol_new != ps->outvol_all)
+@@ -1953,6 +1989,31 @@ static void Update_c3stop(PokeyState* ps)
+ /* Outputs: Adjusts local globals - no return value                          */
+ /*                                                                           */
+ /*****************************************************************************/
++#if HAVE_LIBA8CAS
++void MZPOKEYSND_SetSerialHold(int hold)
++{
++    PokeyState* ps = &pokey_states[0];
++
++    if(ps->serial_hold == hold)
++        return;
++    ps->serial_hold = hold;
++    ps->forcero = 1; /* update the output level */
++    if(!hold)
++    {
++        /* The timers restart from their reload values. */
++        ps->c2divpos = ps->c2divstart;
++        ps->c3divpos = ps->c3divstart;
++    }
++}
++#endif
++
++#if HAVE_LIBA8CAS
++void MZPOKEYSND_SetTwoToneLevel(int level)
++{
++    pokey_states[0].two_tone_level = level;
++}
++
++#endif
+ static void Update_pokey_sound_mz(UWORD addr, UBYTE val, UBYTE chip, UBYTE gain)
+ {
+     PokeyState* ps = pokey_states+chip;
+diff --git a/src/mzpokeysnd.h b/src/mzpokeysnd.h
+index ae49b3ce..dce782b1 100644
+--- a/src/mzpokeysnd.h
++++ b/src/mzpokeysnd.h
+@@ -13,4 +13,10 @@ int MZPOKEYSND_Init(ULONG freq17,
+ #endif
+                        );
+ 
++/* Holds or releases the timers of channels 3 and 4 of the first POKEY. */
++#if HAVE_LIBA8CAS
++void MZPOKEYSND_SetSerialHold(int hold);
++void MZPOKEYSND_SetTwoToneLevel(int level);
++#endif
++
+ #endif /* MZPOKEYSND_H_ */
+diff --git a/src/pia.c b/src/pia.c
+index d5004613..e9c8a646 100644
+--- a/src/pia.c
++++ b/src/pia.c
+@@ -111,6 +111,11 @@ static void set_CB2(int value)
+ {
+ 	/* This code is part of the serial I/O emulation */
+ 	if (PIA_CB2 != value) {
++#if HAVE_LIBA8CAS
++		/* Some turbo systems use the command line to drive the tape. */
++		if (CASSETTE_turbo_state)
++			CASSETTE_AddScanLine();
++#endif /* HAVE_LIBA8CAS */
+ 		/* The command line status has changed */
+ 		SIO_SwitchCommandFrame(!value);
+ 	}
+@@ -156,8 +161,43 @@ void update_PIA_IRQ(void)
+ 	POKEY_PutByte(POKEY_OFFSET_IRQEN, POKEY_IRQEN);
+ }
+ 
++#if HAVE_LIBA8CAS
++void PIA_Scanline(void)
++{
++	if (CASSETTE_turbo_type == CASSETTE_TURBO_NONE || !(CASSETTE_readable || CASSETTE_writable))
++		return;
++	switch (CASSETTE_turbo_type) {
++	case CASSETTE_TURBO_6000:
++		/* Data arrives on the PROCEED line. */
++		PIA_SetCA1(CASSETTE_IOLineStatus());
++		break;
++	case CASSETTE_TURBO_TAPEWIZ:
++		/* Data arrives on the INTERRUPT line. */
++		PIA_SetCB1(CASSETTE_IOLineStatus());
++		break;
++	case CASSETTE_TURBO_2000_STICK:
++		/* Data arrives on bit 7 of the first joystick port register. */
++		if (CASSETTE_readable)
++			PIA_PORT_input[0] = (UBYTE) ((PIA_PORT_input[0] & 0x7f) | (CASSETTE_IOLineStatus() << 7));
++		break;
++	default:
++		break;
++	}
++}
++
++/* Tape motor of the Turbo 2000 K.S.O. recorder is controlled by PORTA bit 5. */
++static void Turbo2000StickMotor(void)
++{
++	CASSETTE_TapeMotor((PIA_PORT_input[0] & (PIA_PORTA | PIA_PORTA_mask) & 0x20) ? 0 : 1);
++}
++#endif /* HAVE_LIBA8CAS */
++
+ UBYTE PIA_GetByte(UWORD addr, int no_side_effects)
+ {
++#if HAVE_LIBA8CAS
++	if (!no_side_effects)
++		PIA_Scanline();
++#endif /* HAVE_LIBA8CAS */
+ 	switch (addr & 0x03) {
+ 	case PIA_OFFSET_PACTL: 
+ 		/* read CRA (control register A) */
+@@ -225,6 +265,12 @@ void PIA_PutByte(UWORD addr, UBYTE byte)
+ 		/* write CRA (control register A) */
+ 		byte &= 0x3f; /* bits 6 & 7 cannot be written */
+ 	
++#if HAVE_LIBA8CAS
++		if (CASSETTE_turbo_type == CASSETTE_TURBO_2000_STICK
++			&& (PIA_PACTL & 0x04) == 0 && (byte & 0x04) != 0)
++			/* The role of PORTA changes, so the motor line may change too. */
++			Turbo2000StickMotor();
++#endif /* HAVE_LIBA8CAS */
+ 		PIA_PACTL = ((PIA_PACTL & 0xc0) | byte);
+ 		/* CA2 control */
+ 		switch((byte & 0x38)>>3) {
+@@ -327,6 +373,10 @@ void PIA_PutByte(UWORD addr, UBYTE byte)
+ 		update_PIA_IRQ();
+ 		break;
+ 	case PIA_OFFSET_PORTA:
++#if HAVE_LIBA8CAS
++		if (CASSETTE_turbo_type == CASSETTE_TURBO_2000_STICK && CASSETTE_writable)
++			CASSETTE_AddScanLine();
++#endif /* HAVE_LIBA8CAS */
+ 		if ((PIA_PACTL & 0x04) == 0) {
+ 			/* write DDRA (data direction register A) */
+  			PIA_PORTA_mask = ~byte;
+@@ -340,6 +390,10 @@ void PIA_PutByte(UWORD addr, UBYTE byte)
+ #endif /* XEP80_EMULATION */
+ 			PIA_PORTA = byte;		/* change from thor */
+ 		}
++#if HAVE_LIBA8CAS
++		if (CASSETTE_turbo_type == CASSETTE_TURBO_2000_STICK)
++			Turbo2000StickMotor();
++#endif /* HAVE_LIBA8CAS */
+ #ifndef BASIC
+ 		INPUT_SelectMultiJoy((PIA_PORTA | PIA_PORTA_mask) >> 4);
+ #endif
+diff --git a/src/pia.h b/src/pia.h
+index a0a45187..1d02ce3f 100644
+--- a/src/pia.h
++++ b/src/pia.h
+@@ -31,6 +31,10 @@ void PIA_StateRead(UBYTE version);
+ /* Set PROCEED (CA1) and INTERRUPT (CB1) pin values */
+ void PIA_SetCA1(int value);
+ void PIA_SetCB1(int value);
++#if HAVE_LIBA8CAS
++/* Updates the lines driven by a modified (turbo) tape recorder. */
++void PIA_Scanline(void);
++#endif
+ void update_PIA_IRQ(void);
+ 
+ #endif /* PIA_H_ */
+diff --git a/src/pokey.c b/src/pokey.c
+index 85a2a3ea..6ffaa006 100644
+--- a/src/pokey.c
++++ b/src/pokey.c
+@@ -73,6 +73,24 @@ UBYTE POKEY_IRQEN;
+ UBYTE POKEY_SKSTAT;
+ UBYTE POKEY_SKCTL;
+ int POKEY_DELAYED_SERIN_IRQ;
++#if HAVE_LIBA8CAS
++UBYTE POKEY_serial_data_output = 1;
++
++/* Cassette serial port. Tape recording needs the real waveform of the DATA OUT
++   line, so while the tape records, the output shift register is clocked by the
++   POKEY timers. Disk and network transfers keep using the byte-level code. */
++static unsigned int tape_shift;        /* bits left to send, including stop bit */
++static int tape_level = 1;             /* current level of the shift register */
++static int tape_pending;               /* SEROUT holds a byte not yet sent */
++static UBYTE tape_serout;
++static unsigned int tape_next_clock;   /* CPU clock of the next output bit */
++
++/* Asynchronous receiver fed from the DATA IN line. */
++static int serin_wait_for_start_bit = TRUE;
++static unsigned int serin_next_clock;
++static int serin_bit;
++static int serin_byte;
++#endif /* HAVE_LIBA8CAS */
+ int POKEY_DELAYED_SEROUT_IRQ;
+ int POKEY_DELAYED_XMTDONE_IRQ;
+ #ifdef NEW_CYCLE_EXACT
+@@ -95,6 +113,165 @@ UBYTE POKEY_poly9_lookup[511];
+ UBYTE POKEY_poly17_lookup[16385];
+ static ULONG random_scanline_counter;
+ 
++#if HAVE_LIBA8CAS
++static void UpdateDataOutput(void)
++{
++	/* SKCTL bit 7 forces a break, ie. a low line. */
++	POKEY_serial_data_output = (POKEY_SKCTL & 0x80) ? 0 : (UBYTE) tape_level;
++	/* In two-tone mode the data line chooses the tone which is heard. */
++	POKEYSND_SetTwoToneLevel(POKEY_serial_data_output);
++}
++
++/* The output is emulated bit by bit while the tape records, and in two-tone
++   mode, which only the cassette uses, so that saving sounds right even with
++   Record off. */
++static int TapeOutputActive(void)
++{
++	return !ESC_enable_sio_patch && (CASSETTE_IsRecording() || (POKEY_SKCTL & 0x08));
++}
++
++static unsigned int TapeBitTime(void)
++{
++	/* Bits 5-6 of SKCTL choose the output clock: timer 2 or timer 4.
++	   A bit lasts two timer periods. */
++	int chan = (POKEY_SKCTL & 0x60) == 0x60 ? POKEY_CHAN2 : POKEY_CHAN4;
++	unsigned int period = (unsigned int) POKEY_DivNMax[chan];
++	return period > 0 ? 2 * period : 2;
++}
++
++static void TapeSerialReset(void)
++{
++	tape_shift = 0;
++	tape_level = 1;
++	tape_pending = FALSE;
++	serin_wait_for_start_bit = TRUE;
++}
++
++/* Advances the output shift register up to the current CPU clock. */
++static void TapeSerialClock(void)
++{
++	while ((tape_shift != 0 || tape_pending || (POKEY_IRQST & 0x08))
++		&& (int) (ANTIC_CPU_CLOCK - tape_next_clock) >= 0) {
++		if (tape_shift != 0) {
++			tape_level = tape_shift & 1;
++			tape_shift >>= 1;
++		}
++		else if (tape_pending) {
++			/* Send the start bit, followed by 8 data bits and the stop bit. */
++			tape_pending = FALSE;
++			tape_shift = tape_serout | 0x100;
++			tape_level = 0;
++			POKEY_IRQST |= 0x08;
++			if (POKEY_IRQEN & 0x10) {
++				POKEY_IRQST &= 0xef;
++				CPU_GenerateIRQ();
++			}
++		}
++		else {
++			/* Nothing left to send: "transmission finished". */
++			POKEY_IRQST &= 0xf7;
++			if (POKEY_IRQEN & 0x08)
++				CPU_GenerateIRQ();
++			break;
++		}
++		tape_next_clock += TapeBitTime();
++	}
++	UpdateDataOutput();
++}
++
++/* In asynchronous mode the receive clock (timers 3 and 4) stands still until a
++   start bit arrives, which shapes the sound heard while loading. Only done for
++   tape, as other devices do not use the bit-level receiver. */
++static void UpdateSerialHold(void)
++{
++	static int held = FALSE;
++	int hold = FALSE;
++	if (!ESC_enable_sio_patch && CASSETTE_readable && !CASSETTE_record) {
++		if (POKEY_SKCTL & 0x10)
++			hold = serin_wait_for_start_bit;
++		else
++			/* Leader, before the OS starts receiving. The built-in AltirraOS
++			   already turns the volume up here, but a recording of a real
++			   machine has only the tape tone. Matches that recording; not a
++			   property of POKEY. Limited to the OS serial setup (channels 3+4
++			   joined at 1.79 MHz), so that music played while the motor runs
++			   is not affected. */
++			hold = (POKEY_SKCTL & 0x70) == 0 && POKEY_AUDCTL[0] == 0x28;
++	}
++	if (hold != held) {
++		held = hold;
++		POKEYSND_SetSerialHold(hold);
++	}
++}
++
++static void CassetteUpdateSerin(void)
++{
++	int bit_time = (POKEY_AUDF[POKEY_CHAN3] + (POKEY_AUDF[POKEY_CHAN4] << 8) + 7) * 2;
++	int line = CASSETTE_IOLineStatus();
++
++	if (serin_wait_for_start_bit) {
++		if (line)
++			return;
++		serin_wait_for_start_bit = FALSE;
++		/* Sample in the middle of each bit. */
++		serin_next_clock = ANTIC_CPU_CLOCK + bit_time / 2;
++		serin_bit = -1; /* the start bit */
++		serin_byte = 0;
++		return;
++	}
++	/* Turbo systems read the line directly, bypassing the shift register. */
++	while ((int) (ANTIC_CPU_CLOCK - serin_next_clock) >= 0 && !CASSETTE_turbo_state) {
++		if (serin_bit >= 8) {
++			if (line) {
++				serin_wait_for_start_bit = TRUE;
++				POKEY_SERIN = (UBYTE) serin_byte;
++				POKEY_DELAYED_SERIN_IRQ = 1;
++				return;
++			}
++			/* Framing error. */
++			POKEY_SKSTAT &= 0x7f;
++		}
++		else {
++			if (serin_bit >= 0)
++				serin_byte |= line << serin_bit;
++			serin_bit++;
++		}
++		serin_next_clock += bit_time;
++	}
++}
++
++#ifndef NEW_CYCLE_EXACT
++/* Timers are advanced once per scanline. Raise the IRQs of those which have
++   already expired in the current line, for code which checks IRQST right
++   away. Bits of "done" mark timers already reported in this line. */
++static int timer_irq_done = 0;
++
++static void RaiseExpiredTimers(void)
++{
++	static const int chan[3] = { POKEY_CHAN1, POKEY_CHAN2, POKEY_CHAN4 };
++	int i;
++	if ((POKEY_SKCTL & 0x03) == 0)
++		return;
++	for (i = 0; i < 3; i++) {
++		int bit = 1 << i; /* IRQEN bit of the timer */
++		if (!(timer_irq_done & bit) && (POKEY_IRQEN & bit)
++		    && POKEY_DivNIRQ[chan[i]] < ANTIC_XPOS) {
++			timer_irq_done |= bit;
++			POKEY_IRQST &= ~bit;
++			CPU_GenerateIRQ();
++		}
++	}
++}
++#endif /* NEW_CYCLE_EXACT */
++
++/* In asynchronous receive mode timer 4 stands still while waiting for a start
++   bit (Altirra Hardware Reference Manual, serial port). */
++static int Timer4Locked(void)
++{
++	return (POKEY_SKCTL & 0x10) && serin_wait_for_start_bit && POKEY_DELAYED_SERIN_IRQ == 0;
++}
++#endif /* HAVE_LIBA8CAS */
++
+ ULONG POKEY_GetRandomCounter(void)
+ {
+ 	return random_scanline_counter;
+@@ -153,6 +330,11 @@ UBYTE POKEY_GetByte(UWORD addr, int no_side_effects)
+ #endif
+ 		break;
+ 	case POKEY_OFFSET_IRQST:
++#if HAVE_LIBA8CAS && !defined(NEW_CYCLE_EXACT)
++		/* Some turbo loaders poll IRQST to measure pulse lengths. */
++		if (!no_side_effects && CASSETTE_turbo_state && CASSETTE_readable)
++			RaiseExpiredTimers();
++#endif
+ 		byte = POKEY_IRQST;
+ 		break;
+ 	case POKEY_OFFSET_SKSTAT:
+@@ -300,6 +482,19 @@ void POKEY_PutByte(UWORD addr, UBYTE byte)
+ #ifdef VOICEBOX
+ 		VOICEBOX_SEROUTPutByte(byte);
+ #endif
++#if HAVE_LIBA8CAS
++		if (TapeOutputActive()) {
++			/* Send the byte bit by bit, see TapeSerialClock(). */
++			if (tape_shift == 0 && !tape_pending && (int) (ANTIC_CPU_CLOCK - tape_next_clock) >= 0)
++				tape_next_clock = ANTIC_CPU_CLOCK;
++			tape_serout = byte;
++			tape_pending = TRUE;
++			POKEY_IRQST |= 0x08;
++			POKEY_DELAYED_SEROUT_IRQ = 0;
++			POKEY_DELAYED_XMTDONE_IRQ = 0;
++			break;
++		}
++#endif /* HAVE_LIBA8CAS */
+ /* Netstream raw serial path: only active after Fuji enable + MOTOR + matching POKEY setup. */
+ #ifdef NETSIO
+ 		if (netsio_enabled && netsio_netstream_active())
+@@ -372,8 +567,21 @@ void POKEY_PutByte(UWORD addr, UBYTE byte)
+ 			   body runs), hence the -1. */
+ 			irq_15khz_phase = (ANTIC_XPOS - 1 + 81) % ANTIC_LINE_C;
+ 		}
++#endif
++#if HAVE_LIBA8CAS
++		/* Some turbo systems toggle SKCTL to drive the tape: record the
++		   previous state up to this cycle first. */
++		if (!ESC_enable_sio_patch && CASSETTE_turbo_state && (CASSETTE_readable || CASSETTE_writable))
++			CASSETTE_AddScanLine();
+ #endif
+ 		POKEY_SKCTL = byte;
++#if HAVE_LIBA8CAS
++		UpdateDataOutput();
++		/* Entering asynchronous receive while waiting for a start bit
++		   resets timer 4. */
++		if (Timer4Locked())
++			POKEY_DivNIRQ[POKEY_CHAN4] = POKEY_DivNMax[POKEY_CHAN4];
++#endif
+ 		POKEYSND_Update(POKEY_OFFSET_SKCTL, byte, 0, SOUND_GAIN);
+ #ifdef NETSIO
+ 		netsio_netstream_update_pokey(POKEY_SKCTL, POKEY_AUDCTL[0], POKEY_AUDF[POKEY_CHAN3], POKEY_AUDF[POKEY_CHAN4]);
+@@ -386,7 +594,12 @@ void POKEY_PutByte(UWORD addr, UBYTE byte)
+ 			POKEY_DELAYED_SERIN_IRQ = 0;
+ 			POKEY_DELAYED_SEROUT_IRQ = 0;
+ 			POKEY_DELAYED_XMTDONE_IRQ = 0;
++#if HAVE_LIBA8CAS
++			TapeSerialReset();
++			UpdateDataOutput();
++#else
+ 			CASSETTE_ResetPOKEY();
++#endif
+ 			/* TODO other registers should also be reset. */
+ 		}
+ 		break;
+@@ -455,6 +668,10 @@ int POKEY_Initialise(int *argc, char *argv[])
+ 
+ 	POKEY_KBCODE = 0xff;
+ 	POKEY_SERIN = 0x00;	/* or 0xff ? */
++#if HAVE_LIBA8CAS
++	TapeSerialReset();
++	POKEY_serial_data_output = 1;
++#endif /* HAVE_LIBA8CAS */
+ 	POKEY_IRQST = 0xff;
+ 	POKEY_IRQEN = 0x00;
+ 	POKEY_SKSTAT = 0xef;
+@@ -563,9 +780,18 @@ void POKEY_Scanline(void)
+ 
+ 	/* on nonpatched i/o-operation, enable the cassette timing */
+ 	if (!ESC_enable_sio_patch) {
++#if HAVE_LIBA8CAS
++		if ((POKEY_SKCTL & 0x03) != 0 && TapeOutputActive())
++			TapeSerialClock();
++		CASSETTE_AddScanLine();
++#else
+ 		if (CASSETTE_AddScanLine())
+ 			POKEY_DELAYED_SERIN_IRQ = 1;
++#endif
+ 	}
++#if HAVE_LIBA8CAS
++	PIA_Scanline();
++#endif
+ 
+ 	if ((POKEY_SKCTL & 0x03) == 0)
+ 		/* Don't process timers when POKEY is in reset mode. */
+@@ -576,6 +802,12 @@ void POKEY_Scanline(void)
+ 
+ 	random_scanline_counter += ANTIC_LINE_C;
+ 
++#if HAVE_LIBA8CAS
++	if (!ESC_enable_sio_patch)
++		CassetteUpdateSerin();
++	UpdateSerialHold();
++
++#endif /* HAVE_LIBA8CAS */
+ 	if (POKEY_DELAYED_SERIN_IRQ > 0) {
+ 		if (--POKEY_DELAYED_SERIN_IRQ == 0) {
+ #ifdef NETSIO
+@@ -692,7 +924,11 @@ void POKEY_Scanline(void)
+ 		}
+ 
+ 		old_divn = POKEY_DivNIRQ[POKEY_CHAN4];
+-		if ((POKEY_DivNIRQ[POKEY_CHAN4] -= ANTIC_LINE_C) < 0 ) {
++		if (
++#if HAVE_LIBA8CAS
++		    !Timer4Locked() &&
++#endif
++		    (POKEY_DivNIRQ[POKEY_CHAN4] -= ANTIC_LINE_C) < 0 ) {
+ 			POKEY_DivNIRQ[POKEY_CHAN4] += POKEY_DivNMax[POKEY_CHAN4];
+ 			if (POKEY_IRQEN & 0x04) {
+ 				int at = irq_tick_xpos(old_divn);
+@@ -706,7 +942,11 @@ void POKEY_Scanline(void)
+ #else /* NEW_CYCLE_EXACT */
+ 	if ((POKEY_DivNIRQ[POKEY_CHAN1] -= ANTIC_LINE_C) < 0 ) {
+ 		POKEY_DivNIRQ[POKEY_CHAN1] += POKEY_DivNMax[POKEY_CHAN1];
+-		if (POKEY_IRQEN & 0x01) {
++		if ((POKEY_IRQEN & 0x01)
++#if HAVE_LIBA8CAS
++		    && !(timer_irq_done & 0x01)
++#endif
++		    ) {
+ 			POKEY_IRQST &= 0xfe;
+ 			CPU_GenerateIRQ();
+ 		}
+@@ -714,19 +954,33 @@ void POKEY_Scanline(void)
+ 
+ 	if ((POKEY_DivNIRQ[POKEY_CHAN2] -= ANTIC_LINE_C) < 0 ) {
+ 		POKEY_DivNIRQ[POKEY_CHAN2] += POKEY_DivNMax[POKEY_CHAN2];
+-		if (POKEY_IRQEN & 0x02) {
++		if ((POKEY_IRQEN & 0x02)
++#if HAVE_LIBA8CAS
++		    && !(timer_irq_done & 0x02)
++#endif
++		    ) {
+ 			POKEY_IRQST &= 0xfd;
+ 			CPU_GenerateIRQ();
+ 		}
+ 	}
+ 
++#if HAVE_LIBA8CAS
++	if (!Timer4Locked())
++#endif
+ 	if ((POKEY_DivNIRQ[POKEY_CHAN4] -= ANTIC_LINE_C) < 0 ) {
+ 		POKEY_DivNIRQ[POKEY_CHAN4] += POKEY_DivNMax[POKEY_CHAN4];
+-		if (POKEY_IRQEN & 0x04) {
++		if ((POKEY_IRQEN & 0x04)
++#if HAVE_LIBA8CAS
++		    && !(timer_irq_done & 0x04)
++#endif
++		    ) {
+ 			POKEY_IRQST &= 0xfb;
+ 			CPU_GenerateIRQ();
+ 		}
+ 	}
++#if HAVE_LIBA8CAS
++	timer_irq_done = 0;
++#endif
+ #endif /* NEW_CYCLE_EXACT */
+ #ifdef NETSIO
+ 	netsio_poll();
+diff --git a/src/pokey.h b/src/pokey.h
+index f30af795..b3d373e9 100644
+--- a/src/pokey.h
++++ b/src/pokey.h
+@@ -46,6 +46,10 @@ extern UBYTE POKEY_KBCODE;
+ extern UBYTE POKEY_IRQST;
+ extern UBYTE POKEY_IRQEN;
+ extern UBYTE POKEY_SKSTAT;
++/* State of the SIO DATA OUT line. */
++extern UBYTE POKEY_serial_data_output;
++/* Last byte received by the serial input register. */
++extern UBYTE POKEY_SERIN;
+ extern UBYTE POKEY_SKCTL;
+ extern int POKEY_DELAYED_SERIN_IRQ;
+ extern int POKEY_DELAYED_SEROUT_IRQ;
+diff --git a/src/pokeysnd.c b/src/pokeysnd.c
+index ecb896e3..8009b963 100644
+--- a/src/pokeysnd.c
++++ b/src/pokeysnd.c
+@@ -39,6 +39,7 @@
+ #endif
+ #include "mzpokeysnd.h"
+ #include "pokeysnd.h"
++#include "cassette.h"
+ #if defined(PBI_XLD) || defined (VOICEBOX)
+ #include "votraxsnd.h"
+ #endif
+@@ -239,6 +240,11 @@ int POKEYSND_DoInit(void)
+ 	File_Export_StopRecording();
+ #endif
+ 
++#if HAVE_LIBA8CAS
++	/* Tape audio is mixed into the output of both POKEY sound engines. */
++	CASSETTE_InitAudio(POKEYSND_playback_freq, POKEYSND_num_pokeys, (POKEYSND_snd_flags & POKEYSND_BIT16));
++#endif
++
+ 	if (POKEYSND_enable_new_pokey)
+ 		return MZPOKEYSND_Init(snd_freq17, POKEYSND_playback_freq,
+ 				POKEYSND_num_pokeys, POKEYSND_snd_flags, mz_quality
+@@ -308,6 +314,28 @@ static void Update_synchronized_sound(void)
+ 	prev_update_tick = ANTIC_CPU_CLOCK;
+ }
+ 
++#if HAVE_LIBA8CAS
++void POKEYSND_SetSerialHold(int hold)
++{
++	/* Render the sound up to now with the previous state. */
++	Update_synchronized_sound();
++	if (POKEYSND_enable_new_pokey)
++		MZPOKEYSND_SetSerialHold(hold);
++}
++
++void POKEYSND_SetTwoToneLevel(int level)
++{
++	static int current = 1;
++	if (level == current)
++		return;
++	current = level;
++	/* Render the sound up to now with the previous level. */
++	Update_synchronized_sound();
++	if (POKEYSND_enable_new_pokey)
++		MZPOKEYSND_SetTwoToneLevel(level);
++}
++#endif /* HAVE_LIBA8CAS */
++
+ int POKEYSND_UpdateProcessBuffer(void)
+ {
+ 	int sndn;
+@@ -318,6 +346,10 @@ int POKEYSND_UpdateProcessBuffer(void)
+ #if defined(PBI_XLD) || defined (VOICEBOX)
+ 	VOTRAXSND_Process(POKEYSND_process_buffer, sndn);
+ #endif
++#if HAVE_LIBA8CAS
++	/* Mix in the tape audio before the output is recorded. */
++	CASSETTE_UpdateSound(POKEYSND_process_buffer, sndn);
++#endif
+ #if defined(AUDIO_RECORDING)
+ 	File_Export_WriteAudio((const unsigned char *)POKEYSND_process_buffer, sndn);
+ #endif
+diff --git a/src/pokeysnd.h b/src/pokeysnd.h
+index 87ab93b2..7588cc22 100644
+--- a/src/pokeysnd.h
++++ b/src/pokeysnd.h
+@@ -114,6 +114,12 @@ extern UBYTE *POKEYSND_process_buffer;
+ extern unsigned int POKEYSND_process_buffer_length;
+ extern unsigned int POKEYSND_process_buffer_fill;
+ extern void (*POKEYSND_GenerateSync)(unsigned int num_ticks);
++#if HAVE_LIBA8CAS
++/* The asynchronous serial input holds the timers clocking it. */
++void POKEYSND_SetSerialHold(int hold);
++/* Level of the serial data output, which keys the tones in two-tone mode. */
++void POKEYSND_SetTwoToneLevel(int level);
++#endif
+ int POKEYSND_UpdateProcessBuffer(void);
+ 
+ #ifdef __cplusplus
+diff --git a/src/sio.c b/src/sio.c
+index 9a5b7104..a5f4cc57 100644
+--- a/src/sio.c
++++ b/src/sio.c
+@@ -1719,7 +1719,10 @@ void SIO_PutByte(int byte)
+ 		}
+ 		break;
+ 	}
++#if !HAVE_LIBA8CAS
+ 	CASSETTE_PutByte(byte);
++#endif
++	/* With liba8cas, tape recording samples POKEY_serial_data_output. */
+ 	/* POKEY_DELAYED_SEROUT_IRQ = SIO_SEROUT_INTERVAL; */ /* already set in pokey.c */
+ #ifdef DEBUG2
+ 	if (POKEY_DELAYED_SERIN_IRQ > 0) {
+@@ -1872,7 +1875,12 @@ int SIO_GetByte(void)
+ 		}
+ 		break;
+ 	default:
++#if HAVE_LIBA8CAS
++		/* Bytes received from tape are decoded by POKEY itself. */
++		byte = POKEY_SERIN;
++#else
+ 		byte = CASSETTE_GetByte();
++#endif
+ 		break;
+ 	}
+ #ifdef DEBUG2
+diff --git a/src/ui.c b/src/ui.c
+index 5b651bcf..d8128714 100644
+--- a/src/ui.c
++++ b/src/ui.c
+@@ -1505,6 +1505,533 @@ static int AutostartFile(void)
+ 	return FALSE;
+ }
+ 
++#if HAVE_LIBA8CAS
++
++static void MakeBlankTapeMenu(void)
++{
++#if HAVE_LIBA8CAS
++	static const UI_tMenuItem format_menu_array[] = {
++		UI_MENU_ACTION(0, "CAS"),
++		UI_MENU_ACTION(1, "HEX"),
++		UI_MENU_ACTION(2, "WAV"),
++		UI_MENU_ACTION(3, "raw file"),
++		UI_MENU_END
++	};
++#endif
++	char filenm[FILENAME_MAX];
++	char description[CASSETTE_DESCRIPTION_MAX];
++#if HAVE_LIBA8CAS
++	int option = UI_driver->fSelect("Select Tape Image Format", 0, 0, format_menu_array, NULL);
++	if (option < 0)
++		return;
++#endif
++	description[0] = '\0';
++	strncpy(filenm, CASSETTE_filename, FILENAME_MAX);
++	if (!UI_driver->fGetSaveFilename(filenm, UI_atari_files_dir, UI_n_atari_files_dir))
++		return;
++#if HAVE_LIBA8CAS
++	switch (option) {
++	case 0: /* CAS */
++#endif
++		if (!UI_driver->fEditString("Enter tape's description", description, sizeof(description)))
++			return;
++		if (!CASSETTE_CreateCAS(filenm, description))
++			CantSave(filenm);
++#if HAVE_LIBA8CAS
++		break;
++	case 1: /* HEX */
++		if (!UI_driver->fEditString("Enter tape's description", description, sizeof(description)))
++			return;
++		if (!CASSETTE_CreateHEX(filenm, description))
++			CantSave(filenm);
++		break;
++	case 2: /* WAV */
++		if (!CASSETTE_CreateWAV(filenm))
++			CantSave(filenm);
++		break;
++	case 3: /* raw file */
++		if (!CASSETTE_CreateRaw(filenm))
++			CantSave(filenm);
++		if (CASSETTE_turbo_type != CASSETTE_TURBO_NONE)
++			UI_driver->fMessage("Saving turbo to RAW doesn't work yet!", 1);
++		break;
++	default:
++		break;
++	}
++#endif
++}
++
++/* Callback function that writes a text label to *LABEL, for use by
++   any slider that adjusts tape position. */
++static void TapeSliderLabel(char *label, int value, void *user_data)
++{
++#if HAVE_LIBA8CAS
++	if (value >= (CASSETTE_position_in_blocks ? CASSETTE_GetSize() : CASSETTE_GetSize() + 1))
++#else
++	if (value >= CASSETTE_GetSize())
++#endif
++		sprintf(label, "End");
++	else
++#if HAVE_LIBA8CAS
++		snprintf(label, 11, "%i", CASSETTE_position_in_blocks ? value + 1 : value);
++#else
++		snprintf(label, 11, "%u", (unsigned int)value + 1);
++#endif
++}
++
++static void TapeManagement(void)
++{
++	static char position_string[17];
++	static char cas_symbol[] = " C:";
++#if HAVE_LIBA8CAS
++#ifdef SYNCHRONIZED_SOUND
++	static char volume_status[4];
++	static char crosstalk_status[4];
++#endif /* SYNCHRONIZED_SOUND */
++	static char tolerance_status[5];
++	static char signal_to_noise_status[6]; /* "xx dB\0" */
++	static char amplification_status[5]; /* "xx.x\0" */
++	static char highpass_status[8]; /* "xxxx Hz\0" */
++
++	static const UI_tMenuItem turbo_type_menu_array[] = {
++		UI_MENU_ACTION(0, "None"),
++		UI_MENU_ACTION(1, "Atari Super Turbo (AST)"),
++		UI_MENU_ACTION(2, "Atari Turbo Tape (ATT)"),
++		UI_MENU_ACTION(3, "Unerring Masters (UM)"),
++		UI_MENU_ACTION(4, "Blizzard"),
++		UI_MENU_ACTION(5, "Hard Turbo"),
++		UI_MENU_ACTION(6, "Turbo ROM"),
++		UI_MENU_ACTION(7, "Turbo 2000 (joy port)"),
++		UI_MENU_ACTION(8, "Turbo 2000F"),
++		UI_MENU_ACTION(9, "Turbo 6000"),
++		UI_MENU_ACTION(10, "Czech. Turbo 2000 (A)"),
++		UI_MENU_ACTION(11, "Czech. Turbo 2000 (B)"),
++		UI_MENU_ACTION(12, "Tape-Wiz"),
++		UI_MENU_ACTION(13, "Czech. Super Turbo"),
++		UI_MENU_ACTION(14, "Auto Turbo"),
++		UI_MENU_ACTION(15, "MK.Turbo"),
++		UI_MENU_ACTION(16, "Manual switch"),
++		UI_MENU_END
++	};
++
++	static char data_freq_string[11]; /* "Audio freq\0" */
++	static const unsigned int freq_values[] = {
++		0, /* Audio freq */
++		44100,
++		48000,
++		96000,
++		192000,
++		384000,
++		10000000 /* will be cpu clock */
++	};
++	static const UI_tMenuItem freq_menu_array[] = {
++#ifdef SYNCHRONIZED_SOUND
++		UI_MENU_ACTION(0, "Audio frequency"),
++#endif /* SYNCHRONIZED_SOUND */
++		UI_MENU_ACTION(1, "44100 Hz (min)"),
++		UI_MENU_ACTION(2, "48000 Hz"),
++		UI_MENU_ACTION(3, "96000 Hz"),
++		UI_MENU_ACTION(4, "192000 Hz"),
++		UI_MENU_ACTION(5, "384000 Hz (max)"),
++		UI_MENU_ACTION(6, "CPU clock (special)"),
++		UI_MENU_ACTION(7, "custom"),
++		UI_MENU_END
++	};
++
++	static const UI_tMenuItem tolerance_menu_array[] = {
++		UI_MENU_ACTION(0, "Automatic (dynamic)"),
++		UI_MENU_ACTION(1, "Manual"),
++		UI_MENU_END
++	};
++
++	static const UI_tMenuItem amp_menu_array[] = {
++		UI_MENU_ACTION(0, "OFF"),
++		UI_MENU_ACTION(1, "2.0"),
++		UI_MENU_ACTION(2, "3.0"),
++		UI_MENU_ACTION(3, "4.0"),
++		UI_MENU_ACTION(4, "5.0"),
++		UI_MENU_ACTION(5, "6.0"),
++		UI_MENU_ACTION(6, "7.0"),
++		UI_MENU_ACTION(7, "8.0"),
++		UI_MENU_ACTION(8, "9.0"),
++		UI_MENU_ACTION(9, "10.0"),
++		UI_MENU_ACTION(10, "Custom"),
++		UI_MENU_END
++	};
++
++	static const unsigned int hp_values[] = {
++		0, /* OFF */
++		100,
++		500,
++		1000,
++		2000
++	};
++
++	static const UI_tMenuItem hp_menu_array[] = {
++		UI_MENU_ACTION(0, "OFF"),
++		UI_MENU_ACTION(1, "100 Hz"),
++		UI_MENU_ACTION(2, "500 Hz"),
++		UI_MENU_ACTION(3, "1000 Hz"),
++		UI_MENU_ACTION(4, "2000 Hz"),
++		UI_MENU_ACTION(5, "Custom"),
++		UI_MENU_END
++	};
++#endif /* HAVE_LIBA8CAS */
++
++	static UI_tMenuItem menu_array[] = {
++		UI_MENU_FILESEL_PREFIX_TIP(0, cas_symbol, NULL, NULL),
++		UI_MENU_LABEL("Description:"),
++		UI_MENU_LABEL(CASSETTE_description),
++		UI_MENU_ACTION_PREFIX_TIP(1, "Position: ", position_string, NULL),
++		UI_MENU_CHECK(2, "Record:"),
++		UI_MENU_SUBMENU(3, "Make blank tape"),
++#if HAVE_LIBA8CAS
++		UI_MENU_SUBMENU_SUFFIX(4, "  Data track sample rate:", data_freq_string),
++#ifdef SYNCHRONIZED_SOUND
++		UI_MENU_SUBMENU_SUFFIX(5, "Audio track volume:", volume_status),
++		UI_MENU_CHECK(6, "  Mute:"),
++		UI_MENU_SUBMENU_SUFFIX(7, "  Crosstalk from data track:", crosstalk_status),
++#endif /* SYNCHRONIZED_SOUND */
++		UI_MENU_SUBMENU_SUFFIX(8, "Turbo system:", NULL),
++		UI_MENU_CHECK(9, "Turbo active:"),
++		UI_MENU_SUBMENU_SUFFIX(10, "Turbo error tolerance:", tolerance_status),
++		UI_MENU_LABEL(""),
++		UI_MENU_LABEL("Advanced turbo options:"),
++		UI_MENU_CHECK(11,"  Invert polarity during read:"),
++		UI_MENU_CHECK(12,"  Invert polarity during write:"),
++		UI_MENU_SUBMENU_SUFFIX(13,"  (real wav) Signal/noise ratio:", signal_to_noise_status),
++		UI_MENU_SUBMENU_SUFFIX(14,"  (real wav) Amplifier:", amplification_status),
++		UI_MENU_SUBMENU_SUFFIX(15,"  (real wav) Highpass filter:", highpass_status),
++#endif /* HAVE_LIBA8CAS */
++		UI_MENU_END
++	};
++
++	int option = 0;
++	int seltype;
++
++	for (;;) {
++
++		int position = CASSETTE_GetPosition();
++		int size = CASSETTE_GetSize();
++
++		/* Set the cassette file description and set the Select Tape tip */
++		switch (CASSETTE_status) {
++		case CASSETTE_STATUS_NONE:
++			menu_array[0].item = "None";
++			menu_array[0].suffix = "Return:insert";
++			menu_array[3].suffix = "Tape not loaded";
++			cas_symbol[0] = ' ';
++			break;
++		case CASSETTE_STATUS_READ_ONLY:
++			menu_array[0].item = CASSETTE_filename;
++			menu_array[0].suffix = "Return:insert Backspace:eject";
++			menu_array[3].suffix = "Return:change Backspace:rewind";
++			cas_symbol[0] = '*';
++			break;
++		default: /* CASSETTE_STATUS_READ_WRITE */
++			menu_array[0].item = CASSETTE_filename;
++			menu_array[0].suffix = "Ret:insert Bksp:eject Space:read-only";
++			menu_array[3].suffix = "Return:change Backspace:rewind";
++			cas_symbol[0] = CASSETTE_write_protect ? '*' : ' ';
++			break;
++		}
++
++		SetItemChecked(menu_array, 2, CASSETTE_record);
++#if HAVE_LIBA8CAS
++#ifdef SYNCHRONIZED_SOUND
++		snprintf(volume_status, sizeof(volume_status), "%d", CASSETTE_audio_volume);
++		volume_status[sizeof(volume_status) - 1] = '\0';
++		SetItemChecked(menu_array, 6, !CASSETTE_play_audio);
++		snprintf(crosstalk_status, sizeof(crosstalk_status), "%d", CASSETTE_crosstalk_volume);
++		crosstalk_status[sizeof(crosstalk_status) - 1] = '\0';
++		if (CASSETTE_data_samplerate == Sound_desired.freq)
++			snprintf(data_freq_string, sizeof(data_freq_string), "%s", "Audio freq");
++		else
++#endif /* SYNCHRONIZED_SOUND */
++		     {
++			if (CASSETTE_data_samplerate == CASSETTE_DATA_SAMPLERATE_CPUCLOCK) {
++				snprintf(data_freq_string, sizeof(data_freq_string), "%s", "CPU clock");
++			}
++			else
++				snprintf(data_freq_string, sizeof(data_freq_string), "%i Hz", CASSETTE_data_samplerate);
++		     }
++		data_freq_string[sizeof(data_freq_string) -1] = '\0';
++		FindMenuItem(menu_array, 8)->suffix = turbo_type_menu_array[CASSETTE_turbo_type].item;
++		SetItemChecked(menu_array, 9, CASSETTE_turbo_state);
++		if (CASSETTE_turbo_tolerance == -1)
++			snprintf(tolerance_status, sizeof(tolerance_status), "%s", "Auto");
++		else
++			snprintf(tolerance_status, sizeof(tolerance_status), "%d", CASSETTE_turbo_tolerance);
++		tolerance_status[sizeof(tolerance_status) - 1] = '\0';
++		SetItemChecked(menu_array, 11, CASSETTE_turbo_invert_polarity_read);
++		SetItemChecked(menu_array, 12, CASSETTE_turbo_invert_polarity_write);
++		snprintf(signal_to_noise_status, sizeof(signal_to_noise_status), "%d dB", CASSETTE_turbo_signal_to_noise);
++		signal_to_noise_status[sizeof(signal_to_noise_status) - 1] = '\0';
++		if (CASSETTE_amplification != 1.0f)
++			snprintf(amplification_status, sizeof(amplification_status), "%2.1f", CASSETTE_amplification);
++		else
++			snprintf(amplification_status, sizeof(amplification_status), "%s", "OFF");
++		amplification_status[sizeof(amplification_status) - 1] = '\0';
++		if (CASSETTE_highpass != 0)
++			snprintf(highpass_status, sizeof(highpass_status), "%d Hz", CASSETTE_highpass);
++		else
++			snprintf(highpass_status, sizeof(highpass_status), "%s", "OFF");
++		highpass_status[sizeof(highpass_status) - 1] = '\0';
++#endif /* HAVE_LIBA8CAS */
++
++		if (CASSETTE_status == CASSETTE_STATUS_NONE)
++			memcpy(position_string, "N/A", 4);
++		else {
++#if HAVE_LIBA8CAS
++			char const *pos_suffix = (CASSETTE_position_in_blocks ? "blocks" : "secs");
++#else
++			static char const *pos_suffix = "blocks";
++#endif /* HAVE_LIBA8CAS */
++			if (position > size)
++				snprintf(position_string, sizeof(position_string) - 1, "End/%u %s", size, pos_suffix);
++			else
++				snprintf(position_string, sizeof(position_string) - 1, "%u/%u %s", position, size, pos_suffix);
++		}
++
++		option = UI_driver->fSelect("Tape Management", 0, option, menu_array, &seltype);
++
++		switch (option) {
++		case 0:
++			switch (seltype) {
++			case UI_USER_SELECT: /* Enter */
++				if (UI_driver->fGetLoadFilename(CASSETTE_filename, UI_atari_files_dir, UI_n_atari_files_dir)) {
++					UI_driver->fMessage("Please wait while inserting...", 0);
++					switch(CASSETTE_Insert(CASSETTE_filename)) {
++					case FALSE:
++						CantLoad(CASSETTE_filename);
++						break;
++					case 2:
++						UI_driver->fMessage("Unknown format, attached as a raw file", 1);
++						break;
++					}
++				}
++				break;
++			case UI_USER_DELETE: /* Backspace */
++				if (CASSETTE_status != CASSETTE_STATUS_NONE)
++					CASSETTE_Remove();
++				break;
++			case UI_USER_TOGGLE: /* Space */
++				/* Toggle only if the cassette is mounted. */
++				if (CASSETTE_status != CASSETTE_STATUS_NONE && !CASSETTE_ToggleWriteProtect())
++					/* The file is read-only. */
++					UI_driver->fMessage("Cannot switch to read/write", 1);
++				break;
++			}
++			break;
++		case 1:
++			/* The Current Block control is inactive if no cassette file present */
++			if (CASSETTE_status == CASSETTE_STATUS_NONE)
++				break;
++
++			switch (seltype) {
++			case UI_USER_SELECT: { /* Enter */
++					int value = UI_driver->fSelectSlider("Position tape",
++#if HAVE_LIBA8CAS
++					                                     CASSETTE_position_in_blocks ? position - 1 : position,
++					                                     CASSETTE_position_in_blocks ? size : size + 1,
++#else
++					                                     position - 1,
++					                                     size,
++#endif
++					                                     &TapeSliderLabel, NULL);
++					if (value != -1)
++#if HAVE_LIBA8CAS
++						CASSETTE_Seek(CASSETTE_position_in_blocks ? value + 1 : value);
++#else
++						CASSETTE_Seek(value + 1);
++#endif
++				}
++				break;
++			case UI_USER_DELETE: /* Backspace */
++#if HAVE_LIBA8CAS
++				CASSETTE_Seek(0);
++#else
++				CASSETTE_Seek(1);
++#endif
++				break;
++			}
++			break;
++		case 2:
++			/* Toggle only if the cassette is mounted. */
++			if (CASSETTE_status != CASSETTE_STATUS_NONE && !CASSETTE_ToggleRecord())
++				UI_driver->fMessage("Tape is read-only, recording will fail", 1);
++			break;
++		case 3:
++			MakeBlankTapeMenu();
++			break;
++#if HAVE_LIBA8CAS
++		case 4: if (CASSETTE_status != CASSETTE_STATUS_NONE)
++			    UI_driver->fMessage("Cassette must be ejected first", 1);
++			else
++			    {
++				int option4;
++				int current;
++				for (current = 0; freq_menu_array[current].retval < 7; ++current) {
++					/* Find the currently-chosen frequency. */
++#ifdef SYNCHRONIZED_SOUND
++					if (CASSETTE_data_samplerate == Sound_desired.freq)
++						break;
++#endif /* SYNCHRONIZED_SOUND */
++					if (freq_values[freq_menu_array[current].retval] == CASSETTE_data_samplerate)
++						break;
++				}
++				if (CASSETTE_data_samplerate == CASSETTE_DATA_SAMPLERATE_CPUCLOCK)
++					current = 6;
++				option4 = UI_driver->fSelect(NULL, UI_SELECT_POPUP, current, freq_menu_array, NULL);
++				if (option4 == 7) {
++					snprintf(data_freq_string, sizeof(data_freq_string), "%u", CASSETTE_data_samplerate); /* Remove " Hz" suffix */
++					if (UI_driver->fEditString("Enter data track sound frequency (Hz)", data_freq_string, sizeof(data_freq_string)-3)) {
++						CASSETTE_data_samplerate = atoi(data_freq_string);
++						if (CASSETTE_data_samplerate < CASSETTE_DATA_SAMPLERATE_MIN)
++							CASSETTE_data_samplerate = CASSETTE_DATA_SAMPLERATE_MIN;
++						if (CASSETTE_data_samplerate > CASSETTE_DATA_SAMPLERATE_MAX &&
++							CASSETTE_data_samplerate != CASSETTE_DATA_SAMPLERATE_CPUCLOCK)
++							CASSETTE_data_samplerate = CASSETTE_DATA_SAMPLERATE_MAX;
++					}
++				}
++				else if (option4 == 6)
++					CASSETTE_data_samplerate = CASSETTE_DATA_SAMPLERATE_CPUCLOCK;
++				else if (option4 != -1)
++					CASSETTE_data_samplerate = freq_values[option4];
++#ifdef SYNCHRONIZED_SOUND
++				if (option4 == 0) {
++					CASSETTE_data_samplerate = Sound_desired.freq;
++				}
++#endif /* SYNCHRONIZED_SOUND */
++			    }
++			break;
++#ifdef SYNCHRONIZED_SOUND
++		case 5:
++			switch (seltype) {
++			case UI_USER_DELETE: /* Backspace */
++				CASSETTE_audio_volume = CASSETTE_DEFAULT_AUDIO_VOLUME;
++				break;
++			default:
++				CASSETTE_audio_volume = UI_driver->fSelectInt(CASSETTE_audio_volume, 0, CASSETTE_MAX_AUDIO_VOLUME);
++			}
++			break;
++		case 6:
++			CASSETTE_play_audio = !CASSETTE_play_audio;
++			break;
++		case 7:
++			switch (seltype) {
++			case UI_USER_DELETE: /* Backspace */
++				CASSETTE_crosstalk_volume = CASSETTE_DEFAULT_CROSSTALK_VOLUME;
++				break;
++			default:
++				CASSETTE_crosstalk_volume = UI_driver->fSelectInt(CASSETTE_crosstalk_volume, 0, CASSETTE_MAX_CROSSTALK_VOLUME);
++				CASSETTE_SetCrosstalkVolume(CASSETTE_crosstalk_volume);
++			}
++			break;
++#endif /* SYNCHRONIZED_SOUND */
++		case 8: {
++				int option2 = UI_driver->fSelect(NULL, UI_SELECT_POPUP, CASSETTE_turbo_type, turbo_type_menu_array, NULL);
++				if (option2 >= 0)
++					CASSETTE_SetTurboType(option2);
++				if (option2 == 1 && CASSETTE_data_samplerate < 48000) /* AST */
++					UI_driver->fMessage("Note: AST 1010 needs freq >= 48 kHz.", 1);
++				break;
++			}
++			break;
++		case 9:
++			if (CASSETTE_turbo_type == CASSETTE_TURBO_MANUAL)
++				CASSETTE_ToggleTurboState();
++			else
++				UI_driver->fMessage("This works only in manual turbo type", 1);
++
++			break;
++		case 10:
++			switch (seltype) {
++				case UI_USER_DELETE: /* Backspace */
++					CASSETTE_SetTurboTolerance(CASSETTE_TURBO_AUTO_TOLERANCE);
++					break;
++				default: {
++					int current = ( CASSETTE_turbo_tolerance == CASSETTE_TURBO_AUTO_TOLERANCE ? 0 : 1 );
++					int option10 = UI_driver->fSelect(NULL, UI_SELECT_POPUP, current, tolerance_menu_array, NULL);
++					if (option10 == 0)
++						CASSETTE_SetTurboTolerance(CASSETTE_TURBO_AUTO_TOLERANCE);
++					else if (option10 > 0)
++						CASSETTE_SetTurboTolerance(UI_driver->fSelectInt(CASSETTE_turbo_tolerance, 0, CASSETTE_MAX_TURBO_TOLERANCE));
++				}
++			}
++			break;
++		case 11:
++			CASSETTE_ToggleTurboPolarityRead();
++			break;
++		case 12:
++			CASSETTE_ToggleTurboPolarityWrite();
++			break;
++		case 13:
++			switch (seltype) {
++				case UI_USER_DELETE: /* Backspace */
++					CASSETTE_SetTurboSignalToNoise(CASSETTE_TURBO_DEFAULT_SIGNAL_TO_NOISE);
++					break;
++				default:
++					CASSETTE_SetTurboSignalToNoise(UI_driver->fSelectInt(CASSETTE_turbo_signal_to_noise, 20, 69));
++			}
++			break;
++		case 14:
++			{
++				int option14;
++				int current;
++				for (current = 0; current < 10; current++) {
++					/* Find the currently-chosen amplification. */
++					if ((float)(current + 1) == CASSETTE_amplification)
++						break;
++				}
++				option14 = UI_driver->fSelect(NULL, UI_SELECT_POPUP, current, amp_menu_array, NULL);
++				if (option14 == -1)
++					break;
++				if (option14 == 10) {
++					snprintf(data_freq_string, sizeof(amplification_status), "%2.1f", CASSETTE_amplification);
++					if (UI_driver->fEditString("Signal amplification", data_freq_string, sizeof(amplification_status)))
++						if (atof(data_freq_string) != 0.0f) /* invalid ? */
++							CASSETTE_SetAmplification((float)atof(data_freq_string));
++				} else
++					CASSETTE_SetAmplification((float)(option14 + 1));
++			}
++			break;
++		case 15:
++			{
++				int option15;
++				int current;
++				for (current = 0; current < 5; current++) {
++					/* Find the currently-chosen amplification. */
++					if (hp_values[hp_menu_array[current].retval] == CASSETTE_highpass)
++						break;
++				}
++				option15 = UI_driver->fSelect(NULL, UI_SELECT_POPUP, current, hp_menu_array, NULL);
++				if (option15 == -1)
++					break;
++				if (option15 == 5) {
++					snprintf(data_freq_string, sizeof(highpass_status), "%d", CASSETTE_highpass);
++					if (UI_driver->fEditString("Highpass cutoff frequency", data_freq_string, sizeof(highpass_status))) {
++							option15 = atoi(data_freq_string);
++							if (option15 > CASSETTE_HIGHPASS_MAX)
++								option15 = CASSETTE_HIGHPASS_MAX;
++							else if (option15 < 0)
++								option15 = 0;
++							CASSETTE_SetHighpass(option15);
++					}
++				} else
++					CASSETTE_SetHighpass(hp_values[hp_menu_array[option15].retval]);
++			}
++			break;
++#endif /* HAVE_LIBA8CAS */
++		default:
++			return;
++		}
++	}
++
++}
++
++#else /* !HAVE_LIBA8CAS */
++
+ static void MakeBlankTapeMenu(void)
+ {
+ 	char filenm[FILENAME_MAX];
+@@ -1645,6 +2172,8 @@ static void TapeManagement(void)
+ 
+ }
+ 
++#endif /* HAVE_LIBA8CAS */
++
+ static void HDeviceStatus(void)
+ {
+ 	static char open_info[] = " 0 currently open files";
+@@ -4393,7 +4922,11 @@ static void AboutEmulator(void)
+ 		"See CREDITS file for details.\0"
+ 		"http://atari800.atari.org/\0"
+ 		"\0"
++#if HAVE_LIBA8CAS
++		"Cassette port to 7.3.1 by St3ll4rM4n\0"
++#else
+ 		"\0"
++#endif
+ 		"\0"
+ 		"This program is free software; you can\0"
+ 		"redistribute it and/or modify it under\0"
