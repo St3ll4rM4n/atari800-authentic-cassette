@@ -22,6 +22,12 @@ if [ -n "${A8CAS_ARCHIVE:-}" ]; then
 else
 	curl -fL -o liba8cas.tar "$A8CAS_URL"
 fi
+# The server may send the archive gzip-compressed (curl keeps it that way, a
+# web browser unpacks it). The checksum is that of the plain tar inside.
+if gzip -t liba8cas.tar 2>/dev/null; then
+	mv liba8cas.tar liba8cas.tar.gz
+	gzip -d liba8cas.tar.gz
+fi
 if command -v sha256sum >/dev/null 2>&1; then
 	SUM=$(sha256sum liba8cas.tar | cut -d' ' -f1)
 else
