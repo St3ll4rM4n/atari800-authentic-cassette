@@ -213,10 +213,10 @@ index 21f9c514..683f13f2 100644
  specific versions of the above mentioned files.
  
 diff --git a/configure.ac b/configure.ac
-index 44ff6ab6..e8f0618b 100644
+index 44ff6ab6..35dff861 100644
 --- a/configure.ac
 +++ b/configure.ac
-@@ -1297,6 +1297,27 @@ fi
+@@ -1297,6 +1297,28 @@ fi
  
  dnl Select/detect features based on external software...
  
@@ -237,6 +237,7 @@ index 44ff6ab6..e8f0618b 100644
 +    CPPFLAGS="$CPPFLAGS $A8CAS_CPPFLAGS"
 +    LDFLAGS="$LDFLAGS $A8CAS_LDFLAGS"
 +    LIBS="$LIBS $A8CAS_LIBS"
++    AC_DEFINE([HAVE_LIBA8CAS], [1], [Define to use liba8cas for tape images.])
 +    AC_DEFINE([SYNCHRONIZED_SOUND], [1], [Define to mix tape audio with synchronized sound.])
 +fi
 +AM_CONDITIONAL([WITH_A8CAS], [test "x$with_a8cas" = xyes])
@@ -244,7 +245,7 @@ index 44ff6ab6..e8f0618b 100644
  dnl Check for existence of the readline library and headers.
  AC_ARG_WITH(readline,
      [AS_HELP_STRING(--with-readline,[Use libreadline for input in monitor @<:@default=check@:>@])],
-@@ -1562,6 +1583,7 @@ if [[ "$a8_target" = default -a "$with_video" = sdl2 ]]; then
+@@ -1562,6 +1584,7 @@ if [[ "$a8_target" = default -a "$with_video" = sdl2 ]]; then
      echo "Using on-screen keyboard?.............: $WANT_USE_UI_BASIC_ONSCREEN_KEYBOARD"
      echo "Using OpenGL?.........................: $with_opengl"
  fi
@@ -254,10 +255,10 @@ index 44ff6ab6..e8f0618b 100644
  echo "    CC......: \"$CC\""
 diff --git a/m4/a8cas.m4 b/m4/a8cas.m4
 new file mode 100644
-index 00000000..079ffab7
+index 00000000..7c8c2062
 --- /dev/null
 +++ b/m4/a8cas.m4
-@@ -0,0 +1,129 @@
+@@ -0,0 +1,128 @@
 +################################################
 +## The following part is copied from a8cas.m4 ##
 +################################################
@@ -361,9 +362,8 @@ index 00000000..079ffab7
 +	if test "x$a8_target" = "xrpi"; then
 +	AC_MSG_RESULT([skipping library test because we are compiling for rpi, assuming OK.])
 +	a8cas_found=yes
-+	AC_DEFINE([HAVE_LIBA8CAS],[1],[/*define HAVE_LIBA8CAS*/])
 +	else
-+	AC_CHECK_LIB([a8cas], [A8CAS_version],,
++	AC_CHECK_LIB([a8cas], [A8CAS_version], [:],
 +	[ifelse([$3], , [AC_MSG_ERROR(No linkable liba8cas was found.)])
 +	 a8cas_found=no]
 +	)
@@ -665,10 +665,10 @@ index 31ade6c6..7a3fb3cb 100644
 +#endif /* HAVE_LIBA8CAS */
 diff --git a/src/cassette_a8cas.c b/src/cassette_a8cas.c
 new file mode 100644
-index 00000000..e616a545
+index 00000000..10237765
 --- /dev/null
 +++ b/src/cassette_a8cas.c
-@@ -0,0 +1,1357 @@
+@@ -0,0 +1,1366 @@
 +/*
 + * cassette.c - cassette emulation
 + *
@@ -1661,6 +1661,15 @@ index 00000000..e616a545
 +
 +static void WriteSilence(int num_samples)
 +{
++	/* Never write past the end of the buffer, whatever the number of CPU ticks
++	   that have passed (long stall, state loaded, ...). */
++	int const capacity = (int)(audio.bit16 ? audio.buf_size >> 1 : audio.buf_size);
++	if (num_samples <= 0 || audio.buffer == NULL)
++		return;
++	if (num_samples > capacity)
++		num_samples = capacity;
++	if (audio.write_pos < 0 || audio.write_pos + num_samples > capacity)
++		audio.write_pos = 0;
 +	if (audio.bit16)
 +		memset(audio.buffer + (audio.write_pos << 1), 0, num_samples << 1);
 +	else
@@ -2310,10 +2319,10 @@ index 6d148859..2362cd7b 100644
 +#endif /* HAVE_LIBA8CAS */
 diff --git a/src/img_tape_a8cas.c b/src/img_tape_a8cas.c
 new file mode 100644
-index 00000000..234c9da6
+index 00000000..bc321c9f
 --- /dev/null
 +++ b/src/img_tape_a8cas.c
-@@ -0,0 +1,653 @@
+@@ -0,0 +1,660 @@
 +/*
 + * img_tape_a8cas.c - support for tape files using liba8cas
 + *
@@ -2463,6 +2472,7 @@ index 00000000..234c9da6
 +	if (img->param.set & (1u << 5)) A8CAS_set_param(img->file, A8CAS_PARAM_HIGHPASS_CUTOFF, &img->param.highpass);
 +	if (img->param.set & (1u << 6)) A8CAS_set_param(img->file, A8CAS_PARAM_PWM_BIT_ORDER, &img->param.bit_order);
 +	if (img->param.set & (1u << 7)) A8CAS_set_param(img->file, A8CAS_PARAM_PWM_FIRST_EDGE, &img->param.first_edge);
++	if (img->turbo_write) A8CAS_set_param(img->file, A8CAS_PARAM_PWM_ENCODE, &img->turbo_write);
 +#ifdef SYNCHRONIZED_SOUND
 +	if (img->audio_samplerate != 0)
 +		A8CAS_set_audio(img->file, img->audio_samplerate, img->audio_bits);
@@ -2523,8 +2533,14 @@ index 00000000..234c9da6
 +
 +	cas_info.format = A8CAS_FORMAT_ANY;
 +	cas_info.mode = A8CAS_RDWR;
-+	if ((file = A8CAS_open(filename, &cas_info)) == NULL)
-+		return FALSE;
++	if ((file = A8CAS_open(filename, &cas_info)) == NULL) {
++		/* A read-only file (file permissions, read-only media) is still a
++		   tape; IMG_TAPE_Open() accepts it in the same way. */
++		cas_info.format = A8CAS_FORMAT_ANY;
++		cas_info.mode = A8CAS_READ;
++		if ((file = A8CAS_open(filename, &cas_info)) == NULL)
++			return FALSE;
++	}
 +	A8CAS_close(file);
 +	return TRUE;
 +}
@@ -2969,10 +2985,10 @@ index 00000000..234c9da6
 +}
 diff --git a/src/img_tape_rec.c b/src/img_tape_rec.c
 new file mode 100644
-index 00000000..b4a05cac
+index 00000000..048c9110
 --- /dev/null
 +++ b/src/img_tape_rec.c
-@@ -0,0 +1,648 @@
+@@ -0,0 +1,650 @@
 +/*
 + * img_tape_rec.c - recording onto an existing tape image like a tape recorder
 + *
@@ -3008,6 +3024,7 @@ index 00000000..b4a05cac
 +#define RECORD_LEVEL 0.8          /* of full scale, in WAV images */
 +#define ENCODE_RATE 44100         /* time base of the temporary CAS image */
 +#define DEFAULT_BAUD 600
++#define MAX_WAV_RATE 768000       /* a corrupt header must not make the recorder generate gigabytes */
 +
 +typedef struct {
 +	unsigned int rate, channels, bits, block_align;
@@ -3422,6 +3439,7 @@ index 00000000..b4a05cac
 +				wav->data_size = end - wav->data_offset;
 +			fclose(f);
 +			return have_fmt && wav->channels > 0 && wav->rate > 0
++			       && wav->rate <= MAX_WAV_RATE && wav->channels <= 64
 +			       && wav->block_align == wav->channels * wav->bits / 8;
 +		}
 +		if (fseek(f, next, SEEK_SET) != 0)
@@ -3673,7 +3691,7 @@ index 00000000..b20dc51b
 +
 +#endif /* IMG_TAPE_REC_H_ */
 diff --git a/src/mzpokeysnd.c b/src/mzpokeysnd.c
-index 63bc377b..42407104 100644
+index 63bc377b..77df8f16 100644
 --- a/src/mzpokeysnd.c
 +++ b/src/mzpokeysnd.c
 @@ -260,6 +260,13 @@ typedef struct stPokeyState
@@ -3781,11 +3799,21 @@ index 63bc377b..42407104 100644
              outvol_new += ps->speaker;
  #endif /* NONLINEAR_MIXING */
              if(outvol_new != ps->outvol_all)
-@@ -1953,6 +1989,31 @@ static void Update_c3stop(PokeyState* ps)
+@@ -1953,6 +1989,41 @@ static void Update_c3stop(PokeyState* ps)
  /* Outputs: Adjusts local globals - no return value                          */
  /*                                                                           */
  /*****************************************************************************/
 +#if HAVE_LIBA8CAS
++int MZPOKEYSND_GetSerialHold(void)
++{
++    return pokey_states[0].serial_hold;
++}
++
++int MZPOKEYSND_GetTwoToneLevel(void)
++{
++    return pokey_states[0].two_tone_level;
++}
++
 +void MZPOKEYSND_SetSerialHold(int hold)
 +{
 +    PokeyState* ps = &pokey_states[0];
@@ -3814,15 +3842,17 @@ index 63bc377b..42407104 100644
  {
      PokeyState* ps = pokey_states+chip;
 diff --git a/src/mzpokeysnd.h b/src/mzpokeysnd.h
-index ae49b3ce..dce782b1 100644
+index ae49b3ce..b9b8fdb4 100644
 --- a/src/mzpokeysnd.h
 +++ b/src/mzpokeysnd.h
-@@ -13,4 +13,10 @@ int MZPOKEYSND_Init(ULONG freq17,
+@@ -13,4 +13,12 @@ int MZPOKEYSND_Init(ULONG freq17,
  #endif
                         );
  
 +/* Holds or releases the timers of channels 3 and 4 of the first POKEY. */
 +#if HAVE_LIBA8CAS
++int MZPOKEYSND_GetSerialHold(void);
++int MZPOKEYSND_GetTwoToneLevel(void);
 +void MZPOKEYSND_SetSerialHold(int hold);
 +void MZPOKEYSND_SetTwoToneLevel(int level);
 +#endif
@@ -3939,10 +3969,22 @@ index a0a45187..1d02ce3f 100644
  
  #endif /* PIA_H_ */
 diff --git a/src/pokey.c b/src/pokey.c
-index 85a2a3ea..6ffaa006 100644
+index 85a2a3ea..051d48c1 100644
 --- a/src/pokey.c
 +++ b/src/pokey.c
-@@ -73,6 +73,24 @@ UBYTE POKEY_IRQEN;
+@@ -44,6 +44,11 @@
+ #ifdef SOUND
+ #include "pokeysnd.h"
+ #endif
++#if HAVE_LIBA8CAS && !defined(SOUND)
++/* No sound code is built, so the tape sound hooks do nothing. */
++#define POKEYSND_SetSerialHold(hold) ((void) 0)
++#define POKEYSND_SetTwoToneLevel(level) ((void) 0)
++#endif
+ #include "antic.h"
+ #include "cassette.h"
+ #include "log.h"
+@@ -73,6 +78,24 @@ UBYTE POKEY_IRQEN;
  UBYTE POKEY_SKSTAT;
  UBYTE POKEY_SKCTL;
  int POKEY_DELAYED_SERIN_IRQ;
@@ -3967,7 +4009,7 @@ index 85a2a3ea..6ffaa006 100644
  int POKEY_DELAYED_SEROUT_IRQ;
  int POKEY_DELAYED_XMTDONE_IRQ;
  #ifdef NEW_CYCLE_EXACT
-@@ -95,6 +113,165 @@ UBYTE POKEY_poly9_lookup[511];
+@@ -95,6 +118,161 @@ UBYTE POKEY_poly9_lookup[511];
  UBYTE POKEY_poly17_lookup[16385];
  static ULONG random_scanline_counter;
  
@@ -4042,7 +4084,6 @@ index 85a2a3ea..6ffaa006 100644
 +   tape, as other devices do not use the bit-level receiver. */
 +static void UpdateSerialHold(void)
 +{
-+	static int held = FALSE;
 +	int hold = FALSE;
 +	if (!ESC_enable_sio_patch && CASSETTE_readable && !CASSETTE_record) {
 +		if (POKEY_SKCTL & 0x10)
@@ -4056,10 +4097,7 @@ index 85a2a3ea..6ffaa006 100644
 +			   is not affected. */
 +			hold = (POKEY_SKCTL & 0x70) == 0 && POKEY_AUDCTL[0] == 0x28;
 +	}
-+	if (hold != held) {
-+		held = hold;
-+		POKEYSND_SetSerialHold(hold);
-+	}
++	POKEYSND_SetSerialHold(hold);
 +}
 +
 +static void CassetteUpdateSerin(void)
@@ -4133,7 +4171,7 @@ index 85a2a3ea..6ffaa006 100644
  ULONG POKEY_GetRandomCounter(void)
  {
  	return random_scanline_counter;
-@@ -153,6 +330,11 @@ UBYTE POKEY_GetByte(UWORD addr, int no_side_effects)
+@@ -153,6 +331,11 @@ UBYTE POKEY_GetByte(UWORD addr, int no_side_effects)
  #endif
  		break;
  	case POKEY_OFFSET_IRQST:
@@ -4145,7 +4183,7 @@ index 85a2a3ea..6ffaa006 100644
  		byte = POKEY_IRQST;
  		break;
  	case POKEY_OFFSET_SKSTAT:
-@@ -300,6 +482,19 @@ void POKEY_PutByte(UWORD addr, UBYTE byte)
+@@ -300,6 +483,19 @@ void POKEY_PutByte(UWORD addr, UBYTE byte)
  #ifdef VOICEBOX
  		VOICEBOX_SEROUTPutByte(byte);
  #endif
@@ -4165,7 +4203,7 @@ index 85a2a3ea..6ffaa006 100644
  /* Netstream raw serial path: only active after Fuji enable + MOTOR + matching POKEY setup. */
  #ifdef NETSIO
  		if (netsio_enabled && netsio_netstream_active())
-@@ -372,8 +567,21 @@ void POKEY_PutByte(UWORD addr, UBYTE byte)
+@@ -372,8 +568,21 @@ void POKEY_PutByte(UWORD addr, UBYTE byte)
  			   body runs), hence the -1. */
  			irq_15khz_phase = (ANTIC_XPOS - 1 + 81) % ANTIC_LINE_C;
  		}
@@ -4187,7 +4225,7 @@ index 85a2a3ea..6ffaa006 100644
  		POKEYSND_Update(POKEY_OFFSET_SKCTL, byte, 0, SOUND_GAIN);
  #ifdef NETSIO
  		netsio_netstream_update_pokey(POKEY_SKCTL, POKEY_AUDCTL[0], POKEY_AUDF[POKEY_CHAN3], POKEY_AUDF[POKEY_CHAN4]);
-@@ -386,7 +594,12 @@ void POKEY_PutByte(UWORD addr, UBYTE byte)
+@@ -386,7 +595,12 @@ void POKEY_PutByte(UWORD addr, UBYTE byte)
  			POKEY_DELAYED_SERIN_IRQ = 0;
  			POKEY_DELAYED_SEROUT_IRQ = 0;
  			POKEY_DELAYED_XMTDONE_IRQ = 0;
@@ -4200,7 +4238,7 @@ index 85a2a3ea..6ffaa006 100644
  			/* TODO other registers should also be reset. */
  		}
  		break;
-@@ -455,6 +668,10 @@ int POKEY_Initialise(int *argc, char *argv[])
+@@ -455,6 +669,10 @@ int POKEY_Initialise(int *argc, char *argv[])
  
  	POKEY_KBCODE = 0xff;
  	POKEY_SERIN = 0x00;	/* or 0xff ? */
@@ -4211,7 +4249,7 @@ index 85a2a3ea..6ffaa006 100644
  	POKEY_IRQST = 0xff;
  	POKEY_IRQEN = 0x00;
  	POKEY_SKSTAT = 0xef;
-@@ -563,9 +780,18 @@ void POKEY_Scanline(void)
+@@ -563,9 +781,18 @@ void POKEY_Scanline(void)
  
  	/* on nonpatched i/o-operation, enable the cassette timing */
  	if (!ESC_enable_sio_patch) {
@@ -4230,7 +4268,7 @@ index 85a2a3ea..6ffaa006 100644
  
  	if ((POKEY_SKCTL & 0x03) == 0)
  		/* Don't process timers when POKEY is in reset mode. */
-@@ -576,6 +802,12 @@ void POKEY_Scanline(void)
+@@ -576,6 +803,12 @@ void POKEY_Scanline(void)
  
  	random_scanline_counter += ANTIC_LINE_C;
  
@@ -4243,7 +4281,7 @@ index 85a2a3ea..6ffaa006 100644
  	if (POKEY_DELAYED_SERIN_IRQ > 0) {
  		if (--POKEY_DELAYED_SERIN_IRQ == 0) {
  #ifdef NETSIO
-@@ -692,7 +924,11 @@ void POKEY_Scanline(void)
+@@ -692,7 +925,11 @@ void POKEY_Scanline(void)
  		}
  
  		old_divn = POKEY_DivNIRQ[POKEY_CHAN4];
@@ -4256,7 +4294,7 @@ index 85a2a3ea..6ffaa006 100644
  			POKEY_DivNIRQ[POKEY_CHAN4] += POKEY_DivNMax[POKEY_CHAN4];
  			if (POKEY_IRQEN & 0x04) {
  				int at = irq_tick_xpos(old_divn);
-@@ -706,7 +942,11 @@ void POKEY_Scanline(void)
+@@ -706,7 +943,11 @@ void POKEY_Scanline(void)
  #else /* NEW_CYCLE_EXACT */
  	if ((POKEY_DivNIRQ[POKEY_CHAN1] -= ANTIC_LINE_C) < 0 ) {
  		POKEY_DivNIRQ[POKEY_CHAN1] += POKEY_DivNMax[POKEY_CHAN1];
@@ -4269,7 +4307,7 @@ index 85a2a3ea..6ffaa006 100644
  			POKEY_IRQST &= 0xfe;
  			CPU_GenerateIRQ();
  		}
-@@ -714,19 +954,33 @@ void POKEY_Scanline(void)
+@@ -714,19 +955,33 @@ void POKEY_Scanline(void)
  
  	if ((POKEY_DivNIRQ[POKEY_CHAN2] -= ANTIC_LINE_C) < 0 ) {
  		POKEY_DivNIRQ[POKEY_CHAN2] += POKEY_DivNMax[POKEY_CHAN2];
@@ -4321,7 +4359,7 @@ index f30af795..b3d373e9 100644
  extern int POKEY_DELAYED_SERIN_IRQ;
  extern int POKEY_DELAYED_SEROUT_IRQ;
 diff --git a/src/pokeysnd.c b/src/pokeysnd.c
-index ecb896e3..8009b963 100644
+index ecb896e3..1a79dc62 100644
 --- a/src/pokeysnd.c
 +++ b/src/pokeysnd.c
 @@ -39,6 +39,7 @@
@@ -4351,22 +4389,22 @@ index ecb896e3..8009b963 100644
 +#if HAVE_LIBA8CAS
 +void POKEYSND_SetSerialHold(int hold)
 +{
++	/* Only the mzpokeysnd engine models the hold. The state is compared with
++	   the engine's own, so it stays right after the engine is re-initialised. */
++	if (!POKEYSND_enable_new_pokey || MZPOKEYSND_GetSerialHold() == hold)
++		return;
 +	/* Render the sound up to now with the previous state. */
 +	Update_synchronized_sound();
-+	if (POKEYSND_enable_new_pokey)
-+		MZPOKEYSND_SetSerialHold(hold);
++	MZPOKEYSND_SetSerialHold(hold);
 +}
 +
 +void POKEYSND_SetTwoToneLevel(int level)
 +{
-+	static int current = 1;
-+	if (level == current)
++	if (!POKEYSND_enable_new_pokey || MZPOKEYSND_GetTwoToneLevel() == level)
 +		return;
-+	current = level;
 +	/* Render the sound up to now with the previous level. */
 +	Update_synchronized_sound();
-+	if (POKEYSND_enable_new_pokey)
-+		MZPOKEYSND_SetTwoToneLevel(level);
++	MZPOKEYSND_SetTwoToneLevel(level);
 +}
 +#endif /* HAVE_LIBA8CAS */
 +
