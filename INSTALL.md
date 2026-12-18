@@ -23,7 +23,7 @@ commands themselves have not been verified:
 Download
 [liba8cas-custom-1.5.3.tgz](https://www.arus.net.pl/FUJI/a8cas-util/uploads/files/liba8cas-custom-1.5.3.tgz)
 (SHA-256 `8704c45bd2c80e5ba0eee2be24200ad9fb515d76b11b051013471b38e99ffed3`).
-The file is a plain tar despite its name.
+The download may be gzip-compressed; scripts/build.sh handles both.
 
     tar xf liba8cas-custom-1.5.3.tgz
     cd liba8cas-custom-1.5.3
