@@ -1,4 +1,36 @@
-# Test results (2026-12-16)
+# Test results
+
+## 1.0.2 on Atari800 7.3.3 (2027-01-01)
+Ubuntu 24.04 x86_64, unmodified liba8cas 1.5.3, original Atari ROMs, PAL XL.
+"1.0.1" below means the previous patch on Atari800 7.3.1.
+
+- The patch applies to a clean `ATARI800_7_3_3` with
+  `git apply --whitespace=error`, and also to the upstream commit fe78aee5
+  (three commits later).
+- SDL2 builds with and without liba8cas, each with and without sound: no
+  compiler warnings.
+- `make check` of Atari800 passes with and without liba8cas. Acid800: 26
+  passed, 30 failed, 2 skipped with liba8cas; the expected result of clean
+  7.3.3 is 25 / 31 / 2.
+- Generated boot tape, CAS and WAV, with and without SIO patch: all 2560 bytes
+  correct.
+- Saving three records to CAS (with and without SIO patch) and to WAV (without
+  it), then reading them back: correct. 1.0.1 and 1.0.2 read each other's CAS
+  tapes.
+- Sound while loading and while saving: identical to 1.0.1, byte for byte.
+- Inspektor, Inny Swiat, Arkanoid (Turbo ROM, CAS and WAV), two Turbo Blizzard
+  tapes, Arkanoid (AST, FLAC) and an MK.Turbo tape: same screen and tape
+  position as 1.0.1 at every checkpoint (every 500 frames). Inny Swiat and the
+  three Arkanoid tapes reach the game. The MK.Turbo tape runs to its end, then
+  the self test appears, as with 1.0.1, so its loading is not confirmed.
+  Single frames of one Blizzard tape differ from run to run, with 1.0.1 too.
+- Appending three records behind three existing ones on CAS and WAV, with and
+  without SIO patch: all six read back correctly.
+
+Not tested for 1.0.2: macOS, Windows, real hardware, CLOAD/CSAVE from
+BASIC, the remaining turbo systems.
+
+# Earlier results: 1.0.0 on Atari800 7.3.1 (2026-12-16)
 
 Ubuntu 24.04 x86_64, gcc 13.2, SDL 2.30, libsndfile 1.2.2, unmodified liba8cas
 1.5.3, original Atari ROMs, mostly with a headless libatari800 harness. The

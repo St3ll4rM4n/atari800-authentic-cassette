@@ -1,4 +1,14 @@
 # Changelog
+## 1.0.2 - 2027-01-01
+For Atari800 7.3.3 (tag `ATARI800_7_3_3`). For 7.3.1 use release 1.0.1.
+
+### Changed
+- Updated to Atari800 7.3.3.
+
+### Fixed
+- Builds with liba8cas and `--without-sound` compile for the SDL targets (the tape menu used sound settings that do not exist there).
+- CAS recording: no empty `fsk ` chunk is left at the end of the tape.
+
 ## 1.0.1 - 2026-12-18
 
 ### Fixed

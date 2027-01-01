@@ -35,7 +35,7 @@ The download may be gzip-compressed; scripts/build.sh handles both.
 ### 2. Atari800 with the patch
     git clone https://github.com/atari800/atari800.git
     cd atari800
-    git checkout ATARI800_7_3_1
+    git checkout ATARI800_7_3_3
     git apply /path/to/patch/atari800-authentic-cassette.patch
     ./autogen.sh
     ./configure --with-a8cas-libraries="$HOME/a8cas/lib" \
@@ -50,7 +50,7 @@ The configure summary must say `Using A8CAS?....: yes`.
 On macOS use `DYLD_LIBRARY_PATH` if the library is not found.
 
 The "About the Emulator" screen shows the line
-`Cassette port to 7.3.1 by St3ll4rM4n`.
+`Cassette port to 7.3.3 by St3ll4rM4n`.
 
 ## Using the tape
 - Tape menu: Alt+T.

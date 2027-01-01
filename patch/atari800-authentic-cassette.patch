@@ -1,15 +1,15 @@
 diff --git a/DOC/CREDITS b/DOC/CREDITS
-index e273540a..1693dbc2 100644
+index 13215e43..58943665 100644
 --- a/DOC/CREDITS
 +++ b/DOC/CREDITS
-@@ -245,6 +245,11 @@ Tomasz Krasuski <kr0tki@poczta.onet.pl>
+@@ -251,6 +251,11 @@ Tomasz Krasuski <kr0tki@poczta.onet.pl>
      - support for RAM expansions by RC Systems
      - emulation of 1200XL and XEGS features
      - autodetection of video and sound libraries in configure
 +    - support for liba8cas for full emulation of tape loading/saving
 +
 +St3ll4rM4n
-+    - port of the liba8cas tape support to Atari800 7.3.1
++    - port of the liba8cas tape support to Atari800 7.3.3
 +    - recording onto existing CAS and WAV tapes like a tape recorder
  
  Kuba <kubad@zeus.polsl.gliwice.pl>
@@ -35,29 +35,8 @@ index d4aad58f..091b5fdd 100644
  Installed libmp3lame enables MP3 audio to be saved in video and audio
  files.
  
-diff --git a/DOC/NEWS b/DOC/NEWS
-index 8001bd15..d74ea2b8 100644
---- a/DOC/NEWS
-+++ b/DOC/NEWS
-@@ -1,3 +1,16 @@
-+Cassette port by St3ll4rM4n (2026/12/16), unofficial, based on 7.3.1
-+====================================================================
-+
-+  * Tape emulation of the FUJI-modified Atari800 (by Tomasz Krasuski), using
-+    the external liba8cas library: tape sound, WAV/FLAC/Vorbis, HEX and FSK
-+    images, turbo tape loading
-+  * CAS and WAV tapes are recorded like on a tape recorder: what is before and
-+    after the recorded stretch is kept
-+  * The two-tone signal is audible correctly while saving
-+  * Fixed a crash with the SIO patch during tape boot with the built-in
-+    AltirraOS
-+
-+
- Version 7.3.1 (2026/12/13) — fixed Windows package
- ==================================================
- 
 diff --git a/DOC/README b/DOC/README
-index 2e4a265e..7eb67932 100644
+index 4e1876bd..645ef052 100644
 --- a/DOC/README
 +++ b/DOC/README
 @@ -117,7 +117,10 @@ o Direct loading of Atari executable files and Atari BASIC programs.
@@ -68,7 +47,7 @@ index 2e4a265e..7eb67932 100644
 +o Cassette recorder, raw and CAS images. With liba8cas, also supports audio
 +  tapes (WAV, FLAC etc.), HEX and FSK images, turbo tape loading, the sound of
 +  the tape, and recording onto existing CAS and WAV tapes like on a real tape
-+  recorder. (liba8cas port to 7.3.1 by St3ll4rM4n.)
++  recorder. (liba8cas port to 7.3.3 by St3ll4rM4n.)
  
  o Printer support.
  
@@ -196,14 +175,14 @@ index 322fcd04..632595cf 100644
  
  -1400                 Emulate the Atari 1400XL
 diff --git a/README.TXT b/README.TXT
-index 21f9c514..683f13f2 100644
+index 10aa88c6..0abcb8f2 100644
 --- a/README.TXT
 +++ b/README.TXT
 @@ -6,6 +6,12 @@ originally written by David Firth and now developed by the Atari800
  Development Team (please see DOC/CREDITS). This program is copyrighted and
  released under the GPL (see COPYING).
  
-+This copy contains the cassette port to Atari800 7.3.1 by St3ll4rM4n: the
++This copy contains the cassette port to Atari800 7.3.3 by St3ll4rM4n: the
 +liba8cas tape emulation of the FUJI-modified Atari800 (authentic tape sound,
 +WAV/FLAC/HEX tapes, turbo loading, recording like a tape recorder). It is not
 +an official Atari800 release; please do not report its problems to the
@@ -213,7 +192,7 @@ index 21f9c514..683f13f2 100644
  specific versions of the above mentioned files.
  
 diff --git a/configure.ac b/configure.ac
-index 44ff6ab6..35dff861 100644
+index 45245b3e..98fd5403 100644
 --- a/configure.ac
 +++ b/configure.ac
 @@ -1297,6 +1297,28 @@ fi
@@ -665,7 +644,7 @@ index 31ade6c6..7a3fb3cb 100644
 +#endif /* HAVE_LIBA8CAS */
 diff --git a/src/cassette_a8cas.c b/src/cassette_a8cas.c
 new file mode 100644
-index 00000000..10237765
+index 00000000..f1e7e6ef
 --- /dev/null
 +++ b/src/cassette_a8cas.c
 @@ -0,0 +1,1366 @@
@@ -674,7 +653,7 @@ index 00000000..10237765
 + *
 + * Copyright (C) 2001 Piotr Fusik
 + * Copyright (C) 2001-2011 Atari800 development team (see DOC/CREDITS)
-+ * Ported to Atari800 7.3.1 and modified by St3ll4rM4n, 2026.
++ * Ported to Atari800 7.3.3 and modified by St3ll4rM4n, 2026.
 + *
 + * This file is part of the Atari800 emulator project which emulates
 + * the Atari 400, 800, 800XL, 130XE, and 5200 8-bit computers.
@@ -2036,10 +2015,10 @@ index 00000000..10237765
 +vim:ts=4:sw=4:
 +*/
 diff --git a/src/cpu.c b/src/cpu.c
-index 5061a868..9527df0b 100644
+index 6c779435..064356ff 100644
 --- a/src/cpu.c
 +++ b/src/cpu.c
-@@ -64,6 +64,10 @@
+@@ -62,6 +62,10 @@
  #include "asap_internal.h"
  #else
  #include "antic.h"
@@ -2050,7 +2029,7 @@ index 5061a868..9527df0b 100644
  #include "atari.h"
  #include "esc.h"
  #include "pokey.h"
-@@ -632,6 +636,13 @@ void CPU_GO(int limit)
+@@ -627,6 +631,13 @@ void CPU_GO(int limit)
  			CPUCHECKIRQ;
  		}
  #endif /* NEW_CYCLE_EXACT */
@@ -2319,7 +2298,7 @@ index 6d148859..2362cd7b 100644
 +#endif /* HAVE_LIBA8CAS */
 diff --git a/src/img_tape_a8cas.c b/src/img_tape_a8cas.c
 new file mode 100644
-index 00000000..bc321c9f
+index 00000000..ef0fc898
 --- /dev/null
 +++ b/src/img_tape_a8cas.c
 @@ -0,0 +1,660 @@
@@ -2328,7 +2307,7 @@ index 00000000..bc321c9f
 + *
 + * Copyright (C) 2011 Tomasz Krasuski
 + * Copyright (C) 2011 Atari800 development team (see DOC/CREDITS)
-+ * Ported to Atari800 7.3.1 and modified by St3ll4rM4n, 2026.
++ * Ported to Atari800 7.3.3 and modified by St3ll4rM4n, 2026.
 + *
 + * This file is part of the Atari800 emulator project which emulates
 + * the Atari 400, 800, 800XL, 130XE, and 5200 8-bit computers.
@@ -2985,10 +2964,10 @@ index 00000000..bc321c9f
 +}
 diff --git a/src/img_tape_rec.c b/src/img_tape_rec.c
 new file mode 100644
-index 00000000..048c9110
+index 00000000..e2355eb9
 --- /dev/null
 +++ b/src/img_tape_rec.c
-@@ -0,0 +1,650 @@
+@@ -0,0 +1,655 @@
 +/*
 + * img_tape_rec.c - recording onto an existing tape image like a tape recorder
 + *
@@ -3349,6 +3328,11 @@ index 00000000..048c9110
 +		chunk const *c = &new_image.chunks[i];
 +		if (!c->is_block)
 +			continue;
++		if (c->length == 0) {
++			/* No signal, only a gap: liba8cas ends a recording this way. */
++			lead += c->aux / 1000.0;
++			continue;
++		}
 +		cas_write_block(&out, c, c->aux / 1000.0 + lead, 0, c->length);
 +		lead = 0.0;
 +	}
@@ -4468,10 +4452,10 @@ index 9a5b7104..a5f4cc57 100644
  	}
  #ifdef DEBUG2
 diff --git a/src/ui.c b/src/ui.c
-index 5b651bcf..d8128714 100644
+index 5b651bcf..6af298af 100644
 --- a/src/ui.c
 +++ b/src/ui.c
-@@ -1505,6 +1505,533 @@ static int AutostartFile(void)
+@@ -1505,6 +1505,535 @@ static int AutostartFile(void)
  	return FALSE;
  }
  
@@ -4595,9 +4579,9 @@ index 5b651bcf..d8128714 100644
 +		10000000 /* will be cpu clock */
 +	};
 +	static const UI_tMenuItem freq_menu_array[] = {
-+#ifdef SYNCHRONIZED_SOUND
++#if defined(SYNCHRONIZED_SOUND) && defined(SOUND)
 +		UI_MENU_ACTION(0, "Audio frequency"),
-+#endif /* SYNCHRONIZED_SOUND */
++#endif /* SYNCHRONIZED_SOUND && SOUND */
 +		UI_MENU_ACTION(1, "44100 Hz (min)"),
 +		UI_MENU_ACTION(2, "48000 Hz"),
 +		UI_MENU_ACTION(3, "96000 Hz"),
@@ -4714,9 +4698,11 @@ index 5b651bcf..d8128714 100644
 +		SetItemChecked(menu_array, 6, !CASSETTE_play_audio);
 +		snprintf(crosstalk_status, sizeof(crosstalk_status), "%d", CASSETTE_crosstalk_volume);
 +		crosstalk_status[sizeof(crosstalk_status) - 1] = '\0';
++#ifdef SOUND
 +		if (CASSETTE_data_samplerate == Sound_desired.freq)
 +			snprintf(data_freq_string, sizeof(data_freq_string), "%s", "Audio freq");
 +		else
++#endif /* SOUND */
 +#endif /* SYNCHRONIZED_SOUND */
 +		     {
 +			if (CASSETTE_data_samplerate == CASSETTE_DATA_SAMPLERATE_CPUCLOCK) {
@@ -4843,10 +4829,10 @@ index 5b651bcf..d8128714 100644
 +				int current;
 +				for (current = 0; freq_menu_array[current].retval < 7; ++current) {
 +					/* Find the currently-chosen frequency. */
-+#ifdef SYNCHRONIZED_SOUND
++#if defined(SYNCHRONIZED_SOUND) && defined(SOUND)
 +					if (CASSETTE_data_samplerate == Sound_desired.freq)
 +						break;
-+#endif /* SYNCHRONIZED_SOUND */
++#endif /* SYNCHRONIZED_SOUND && SOUND */
 +					if (freq_values[freq_menu_array[current].retval] == CASSETTE_data_samplerate)
 +						break;
 +				}
@@ -4868,11 +4854,11 @@ index 5b651bcf..d8128714 100644
 +					CASSETTE_data_samplerate = CASSETTE_DATA_SAMPLERATE_CPUCLOCK;
 +				else if (option4 != -1)
 +					CASSETTE_data_samplerate = freq_values[option4];
-+#ifdef SYNCHRONIZED_SOUND
++#if defined(SYNCHRONIZED_SOUND) && defined(SOUND)
 +				if (option4 == 0) {
 +					CASSETTE_data_samplerate = Sound_desired.freq;
 +				}
-+#endif /* SYNCHRONIZED_SOUND */
++#endif /* SYNCHRONIZED_SOUND && SOUND */
 +			    }
 +			break;
 +#ifdef SYNCHRONIZED_SOUND
@@ -5005,7 +4991,7 @@ index 5b651bcf..d8128714 100644
  static void MakeBlankTapeMenu(void)
  {
  	char filenm[FILENAME_MAX];
-@@ -1645,6 +2172,8 @@ static void TapeManagement(void)
+@@ -1645,6 +2174,8 @@ static void TapeManagement(void)
  
  }
  
@@ -5014,12 +5000,12 @@ index 5b651bcf..d8128714 100644
  static void HDeviceStatus(void)
  {
  	static char open_info[] = " 0 currently open files";
-@@ -4393,7 +4922,11 @@ static void AboutEmulator(void)
+@@ -4393,7 +4924,11 @@ static void AboutEmulator(void)
  		"See CREDITS file for details.\0"
  		"http://atari800.atari.org/\0"
  		"\0"
 +#if HAVE_LIBA8CAS
-+		"Cassette port to 7.3.1 by St3ll4rM4n\0"
++		"Cassette port to 7.3.3 by St3ll4rM4n\0"
 +#else
  		"\0"
 +#endif

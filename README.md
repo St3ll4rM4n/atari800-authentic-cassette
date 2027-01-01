@@ -1,10 +1,10 @@
 # Atari800 authentic cassette support
 
 A patch for the official [Atari800](https://github.com/atari800/atari800)
-emulator 7.3.1 that brings back the extended cassette emulation of the
+emulator 7.3.3 that brings back the extended cassette emulation of the
 FUJI-modified Atari800 5.2.0: you hear the tape, and tapes behave like tapes.
 
-**Port to Atari800 7.3.1 by St3ll4rM4n.**
+**Port to Atari800 7.3.3 by St3ll4rM4n.**
 
 This is an unofficial patch. It is not an Atari800 release; please report its
 problems here, not to the Atari800 team.
@@ -41,11 +41,14 @@ Full list: [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 ## What is in this repository
 | Path | Contents |
 |---|---|
-| `patch/` | The patch for Atari800 tag `ATARI800_7_3_1` (c85992c7) |
+| `patch/` | The patch for Atari800 tag `ATARI800_7_3_3` (6367ce8f) |
 | `scripts/build.sh` | Download, patch and build |
+| `libraries/` | Unmodified archive of liba8cas 1.5.3 |
 | `docs/` | Architecture, audio, compatibility, test results |
 
-liba8cas, Atari ROMs, loader cartridges and tape images are not included.
+For Atari800 7.3.1 use release 1.0.1 of this patch.
+
+Atari ROMs, loader cartridges and tape images are not included.
 
 ## Credits and license
 GNU GPL version 2 or later, see [LICENSE](LICENSE). The work rests on

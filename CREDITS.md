@@ -1,6 +1,6 @@
 # Credits
 
-- **St3ll4rM4n** - port to Atari800 7.3.1, recording onto existing tapes
+- **St3ll4rM4n** - port to Atari800 7.3.3, recording onto existing tapes
 - **Tomasz Krasuski** - liba8cas and the A8CAS support for Atari800 (the
   FUJI-modified Atari800 5.2.0), which this port is based on
 - **David Firth and the Atari800 Development Team** - the Atari800 emulator

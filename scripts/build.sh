@@ -6,7 +6,7 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 BUILD="$ROOT/build"
 UPSTREAM_URL=${UPSTREAM_URL:-https://github.com/atari800/atari800.git}
-UPSTREAM_TAG=ATARI800_7_3_1
+UPSTREAM_TAG=ATARI800_7_3_3
 A8CAS_URL=https://www.arus.net.pl/FUJI/a8cas-util/uploads/files/liba8cas-custom-1.5.3.tgz
 A8CAS_SHA256=8704c45bd2c80e5ba0eee2be24200ad9fb515d76b11b051013471b38e99ffed3
 

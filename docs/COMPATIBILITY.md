@@ -70,7 +70,7 @@ file. The cause is unknown.
 
 ## Known limits
 - Tape position and serial state are not stored in emulator save states (same
-  as 7.3.1 for the tape).
+  as 7.3.3 for the tape).
 - FUJI also refreshes the POKEY timers on writes to STIMER. Ported onto the
   7.3.1 timer code this broke Turbo Blizzard loading, so it was left out.
 - Atari 800 with `-boottape` does not boot (same in clean 7.3.1).

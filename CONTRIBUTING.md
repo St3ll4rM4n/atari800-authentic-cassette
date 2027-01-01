@@ -10,7 +10,7 @@ The repository holds a patch, so edit a patched tree and regenerate it:
 
     git clone https://github.com/atari800/atari800.git
     cd atari800
-    git checkout ATARI800_7_3_1
+    git checkout ATARI800_7_3_3
     git apply /path/to/patch/atari800-authentic-cassette.patch
     # edit; for new files also: git add -N <file>
     git diff HEAD > /path/to/patch/atari800-authentic-cassette.patch
